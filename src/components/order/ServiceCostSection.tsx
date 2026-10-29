@@ -52,7 +52,7 @@ const ServiceCostSection = ({ formData, totalPrice, onFormDataChange, designers,
             id="jasaDesain"
             value={getDisplayValue(formData.jasaDesain)}
             onChange={(e) => handleCurrencyChange('jasaDesain', e.target.value)}
-            placeholder="IDR 0"
+            placeholder="Rp 0"
             className={`mt-1 h-8 ${isEditingItem ? 'bg-gray-100 cursor-not-allowed' : ''}`}
             disabled={isEditingItem}
           />
@@ -63,7 +63,7 @@ const ServiceCostSection = ({ formData, totalPrice, onFormDataChange, designers,
             id="biayaLain"
             value={getDisplayValue(formData.biayaLain)}
             onChange={(e) => handleCurrencyChange('biayaLain', e.target.value)}
-            placeholder="IDR 0"
+            placeholder="Rp 0"
             className={`mt-1 h-8 ${isEditingItem ? 'bg-gray-100 cursor-not-allowed' : ''}`}
             disabled={isEditingItem}
           />
@@ -82,7 +82,8 @@ const ServiceCostSection = ({ formData, totalPrice, onFormDataChange, designers,
       <div className="grid grid-cols-3 gap-3 mb-4">
         <div>
           <Label htmlFor="admin" className="text-sm font-medium">Admin</Label>
-          <Select value={formData.admin} onValueChange={(value) => onFormDataChange('admin', value)} disabled={isEditingItem}>
+          {/* Abaikan value kosong: Radix Select di dalam <form> memicu onValueChange('') saat opsi belum dimuat */}
+          <Select value={formData.admin} onValueChange={(value) => { if (value) onFormDataChange('admin', value); }} disabled={isEditingItem}>
             <SelectTrigger className={`mt-1 h-8 ${isEditingItem ? 'bg-gray-100 cursor-not-allowed' : ''}`}>
               <SelectValue placeholder="Pilih Admin" />
             </SelectTrigger>
@@ -99,7 +100,7 @@ const ServiceCostSection = ({ formData, totalPrice, onFormDataChange, designers,
         </div>
         <div>
           <Label htmlFor="desainer" className="text-sm font-medium">Designer</Label>
-          <Select value={formData.desainer} onValueChange={(value) => onFormDataChange('desainer', value)} disabled={isEditingItem}>
+          <Select value={formData.desainer} onValueChange={(value) => { if (value) onFormDataChange('desainer', value); }} disabled={isEditingItem}>
             <SelectTrigger className={`mt-1 h-8 ${isEditingItem ? 'bg-gray-100 cursor-not-allowed' : ''}`}>
               <SelectValue placeholder="Pilih Designer" />
             </SelectTrigger>

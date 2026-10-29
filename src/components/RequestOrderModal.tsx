@@ -1,12 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { formatCurrency } from '@/services/productPricing';
 import { useToast } from '@/hooks/use-toast';
-import { generateOrderNumber, fetchNextOrderNumber } from '@/services/orderService';
+import { generateOrderNumber, fetchNextOrderNumber, commitOrderNumber } from '@/services/orderService';
 import { useOrders } from '@/hooks/useOrders';
 import { useProducts, Product } from '@/hooks/useProducts';
+import { useShift } from '@/hooks/useShift';
 import { calculateProductPrice } from '@/services/productPricing';
 import CustomerInfoSection from './order/CustomerInfoSection';
 import ItemFormSection from './order/ItemFormSection';
@@ -23,7 +24,21 @@ import { PrintOverlay } from '@/components/PrintOverlay';
 import { mapOrderItemsWithNames } from '@/utils/productMapping';
 import { useQuery } from '@tanstack/react-query';
 import AddStockModal from '@/components/AddStockModal';
-import { X } from 'lucide-react';
+import { X, Save, Trash2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { useOrderTemplates } from '@/hooks/useOrderTemplates';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+
 
 type PaymentType = string;
 
@@ -67,6 +82,7 @@ const initialFormData = {
   biayaLain: '',
   subTotal: '',
   discount: 0,
+  discount_type: 'percent' as 'percent' | 'nominal',
   ppn: 10,
   paymentType: '' as PaymentType | '',
   bank: '',
@@ -110,10 +126,10 @@ interface RequestOrderModalProps {
 // Helper to safely parse and format a date string in local timezone, defaulting to today if missing/invalid
 function safeDateString(dateValue: unknown): string {
   if (!dateValue) return getLocalDateString();
-  
+
   const d = new Date(dateValue as string);
   if (isNaN(d.getTime())) return getLocalDateString();
-  
+
   // Convert to local date string in YYYY-MM-DD format
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, '0');
@@ -124,6 +140,15 @@ function safeDateString(dateValue: unknown): string {
 const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: RequestOrderModalProps) => {
   const { toast } = useToast();
   const { createOrder, isCreatingOrder, updateOrder, isUpdatingOrder } = useOrders();
+  const { activeShift, fetchActiveShift } = useShift();
+
+  // activeShift bisa masih null saat halaman baru di-mount (fetch belum selesai),
+  // jadi ambil ulang langsung dari DB agar shift_id tidak tersimpan kosong.
+  const resolveShiftId = async (): Promise<string | null> => {
+    if (activeShift?.id) return activeShift.id;
+    const shift = await fetchActiveShift();
+    return shift?.id || null;
+  };
   const { data: products } = useProducts();
   // Tambahkan query untuk materials
   const { data: materials = [], refetch: refetchMaterials } = useQuery({
@@ -152,13 +177,15 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
     printReceipt,
     openPrintOverlay,
   } = usePrintOverlay();
-  
+
   const [formData, setFormData] = useState<FormData>({
     ...initialFormData,
     orderNumber: '',
   });
   const [orderNumberLoading, setOrderNumberLoading] = useState(false);
   const [orderNumberGenerated, setOrderNumberGenerated] = useState(false); // Track if order number already generated
+  const isSavingRef = useRef(false);
+  const loadedOrderIdRef = useRef<string | null>(null);
 
   const [currentItem, setCurrentItem] = useState({
     id: '',
@@ -181,6 +208,8 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
   const [isEditMode, setIsEditMode] = useState(false);
   const [hasEditChanges, setHasEditChanges] = useState(false);
   const [initialFormDataSnapshot, setInitialFormDataSnapshot] = useState<FormData | null>(null);
+  const [initialOrderListSnapshot, setInitialOrderListSnapshot] = useState<OrderItem[]>([]);
+  const [showConfirmClose, setShowConfirmClose] = useState(false);
   const [hasFormDataChanges, setHasFormDataChanges] = useState(false);
   const [hasItemsAdded, setHasItemsAdded] = useState(false);
   const [hasItemsDeleted, setHasItemsDeleted] = useState(false);
@@ -190,6 +219,64 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
   const [hasItemFormChanges, setHasItemFormChanges] = useState(false);
   const [hasPostConfirmationChanges, setHasPostConfirmationChanges] = useState(false);
   const [wasConfirmedBeforePrint, setWasConfirmedBeforePrint] = useState(false);
+  const [createdOrderId, setCreatedOrderId] = useState<string | null>(null); // Track order created by handleConfirm
+
+  // Order Templates logic
+  const { templates, saveTemplate, deleteTemplate } = useOrderTemplates();
+  const [showSaveTemplate, setShowSaveTemplate] = useState(false);
+  const [templateName, setTemplateName] = useState('');
+
+  const handleLoadTemplate = (templateId: string) => {
+    const template = templates.find((t) => t.id === templateId);
+    if (!template) return;
+
+    // 1. Update form data (customer, etc)
+    setFormData((prev) => ({
+      ...prev,
+      ...template.formData,
+    }));
+
+    // 2. Load the first item into the entry form instead of the list
+    if (template.orderList && template.orderList.length > 0) {
+      const templateItem = template.orderList[0];
+      setCurrentItem({
+        id: '', // Will be generated when added to list
+        bahan: templateItem.bahan || '',
+        item: templateItem.item || '',
+        ukuran: templateItem.ukuran || { panjang: '', lebar: '' },
+        quantity: templateItem.quantity?.toString() || '',
+        finishing: templateItem.finishing || 'Lembaran'
+      });
+
+      setHasItemFormChanges(true);
+    }
+
+    // Reset order list if it was a template-wide replace (optional, but requested behavior implies list starts empty)
+    // We'll leave existing items alone just in case the user wants to mix, 
+    // but the template items won't be auto-added.
+
+    setHasUnsavedChanges(true);
+  };
+
+  const handleSaveTemplate = () => {
+    if (!templateName.trim()) {
+      toast({
+        title: "Gagal",
+        description: "Nama template tidak boleh kosong",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    saveTemplate(templateName, formData, orderList);
+    setTemplateName('');
+    setShowSaveTemplate(false);
+
+    toast({
+      title: "Template Disimpan",
+      description: `Template "${templateName}" berhasil disimpan.`,
+    });
+  };
 
   const generateNextItemId = () => {
     const nextNumber = orderList.length + 1;
@@ -199,7 +286,7 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
   useEffect(() => {
     const total = orderList.reduce((sum, item) => sum + Number(item.subTotal || 0), 0);
     setTotalPrice(total);
-    
+
     // Set hasItemsAdded berdasarkan apakah ada item di orderList
     if (orderList.length > 0 && !isEditMode) {
       setHasItemsAdded(true);
@@ -228,7 +315,7 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
     if (isConfirmed) {
       const hasJasaDesainChanged = formData.jasaDesain !== initialFormDataSnapshot?.jasaDesain;
       const hasBiayaLainChanged = formData.biayaLain !== initialFormDataSnapshot?.biayaLain;
-      const hasSubTotalChanged = totalPrice !== (initialFormDataSnapshot ? 
+      const hasSubTotalChanged = totalPrice !== (initialFormDataSnapshot ?
         calculateOrderTotal(
           orderList,
           initialFormDataSnapshot.jasaDesain ? parseFloat(initialFormDataSnapshot.jasaDesain) || 0 : 0,
@@ -241,19 +328,19 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
       const hasDesainerChanged = formData.desainer !== initialFormDataSnapshot?.desainer;
       const hasKomputerChanged = formData.komputer !== initialFormDataSnapshot?.komputer;
 
-      const hasRelevantChanges = hasJasaDesainChanged || hasBiayaLainChanged || hasSubTotalChanged || 
-                                hasAdminChanged || hasDesainerChanged || hasKomputerChanged;
-      
+      const hasRelevantChanges = hasJasaDesainChanged || hasBiayaLainChanged || hasSubTotalChanged ||
+        hasAdminChanged || hasDesainerChanged || hasKomputerChanged;
+
       setHasPostConfirmationChanges(hasRelevantChanges);
     } else {
       setHasPostConfirmationChanges(false);
     }
   }, [
-    isConfirmed, 
-    formData.jasaDesain, 
-    formData.biayaLain, 
-    formData.admin, 
-    formData.desainer, 
+    isConfirmed,
+    formData.jasaDesain,
+    formData.biayaLain,
+    formData.admin,
+    formData.desainer,
     formData.komputer,
     totalPrice,
     orderList,
@@ -262,8 +349,8 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
 
   // Detect changes in item form
   useEffect(() => {
-    const hasChanges = currentItem.item || currentItem.bahan || currentItem.quantity || currentItem.finishing || 
-                      currentItem.ukuran.panjang || currentItem.ukuran.lebar;
+    const hasChanges = currentItem.item || currentItem.bahan || currentItem.quantity || currentItem.finishing ||
+      currentItem.ukuran.panjang || currentItem.ukuran.lebar;
     setHasItemFormChanges(!!hasChanges);
   }, [currentItem]);
 
@@ -292,9 +379,9 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
       const hasPelunasanChanged = formData.pelunasan !== initialFormDataSnapshot.pelunasan;
       const hasTaxCheckedChanged = formData.taxChecked !== initialFormDataSnapshot.taxChecked;
       setHasFormDataChanges(
-        hasCustomerChanged || hasDateChanged || hasAdminChanged || hasDesainerChanged || 
-        hasStatusChanged || hasJasaDesainChanged || hasBiayaLainChanged || hasDiscountChanged || 
-        hasPpnChanged || hasPaymentTypeChanged || hasBankChanged || hasKomputerChanged || 
+        hasCustomerChanged || hasDateChanged || hasAdminChanged || hasDesainerChanged ||
+        hasStatusChanged || hasJasaDesainChanged || hasBiayaLainChanged || hasDiscountChanged ||
+        hasPpnChanged || hasPaymentTypeChanged || hasBankChanged || hasKomputerChanged ||
         hasNotesChanged || hasOutdoorChanged || hasLaserPrintingChanged || hasMugNotaChanged ||
         hasEstimasiChanged || hasEstimasiWaktuChanged || hasDownPaymentChanged || hasPelunasanChanged || hasTaxCheckedChanged
       );
@@ -334,31 +421,54 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
   };
 
   const calculateItemSubTotal = (item: typeof currentItem): number => {
-    if (!products || !item.item || !item.quantity) return 0;
+    console.log('🔍 Calculating subtotal for item:', {
+      itemCode: item.item,
+      bahan: item.bahan,
+      quantity: item.quantity,
+      ukuran: item.ukuran
+    });
+
+    if (!products || !item.item || !item.quantity) {
+      console.log('❌ Missing required data for subtotal calculation');
+      return 0;
+    }
 
     // Cari produk berdasarkan kode item, bukan bahan
     const product = products.find(p => p.kode === item.item);
-    if (!product) return 0;
+    console.log('🔍 Product found:', product);
+
+    if (!product) {
+      console.log('❌ Product not found for code:', item.item);
+      return 0;
+    }
 
     const panjang = (item.ukuran.panjang && item.ukuran.panjang !== '' && item.ukuran.panjang !== 'null') ? parseFloat(item.ukuran.panjang as string) || 0 : 0;
     const lebar = (item.ukuran.lebar && item.ukuran.lebar !== '' && item.ukuran.lebar !== 'null') ? parseFloat(item.ukuran.lebar as string) || 0 : 0;
     const quantity = item.quantity ? parseInt(item.quantity) || 0 : 0;
 
+    console.log('📏 Parsed values:', { panjang, lebar, quantity });
+
     // Ambil data material dari tabel materials (lebar_maksimum)
-    const material = materials.find((m: any) => m.kode === item.bahan);
+    const material = materials.find((m: any) => m.kode === item.bahan) as any;
     const lebarMaksimum = material?.lebar_maksimum;
     const materialForPricing = lebarMaksimum ? { lebar_maksimum: lebarMaksimum } : undefined;
 
+    console.log('🧱 Material info:', { materialCode: item.bahan, material, lebarMaksimum });
+
     let subtotal = calculateProductPrice(product, quantity, panjang, lebar, materialForPricing);
+    console.log('💰 Price from calculateProductPrice:', subtotal);
 
     // Add finishing cost if selected
     if (item.finishing && item.finishing !== 'none') {
       const finishingService = products.find(p => p.kode === item.finishing);
       if (finishingService) {
-        subtotal += (finishingService.harga_jual || 0) * quantity;
+        const finishingCost = (finishingService.harga_jual || 0) * quantity;
+        console.log('✨ Adding finishing cost:', { finishing: item.finishing, cost: finishingCost });
+        subtotal += finishingCost;
       }
     }
 
+    console.log(' Final subtotal:', subtotal);
     return subtotal;
   };
 
@@ -375,7 +485,7 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
     const subTotal = calculateItemSubTotal(currentItem);
     const itemId = generateNextItemId();
 
-    // Pastikan ukuran tetap string
+    // Pastikan ukuran tetap string (preserve decimal values as typed by user)
     const panjangStr = currentItem.ukuran.panjang ? String(currentItem.ukuran.panjang) : '';
     const lebarStr = currentItem.ukuran.lebar ? String(currentItem.ukuran.lebar) : '';
     const newOrderItem: OrderItem = {
@@ -406,9 +516,23 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
     setHasItemsDeleted(true);
   };
 
+  // Helper function to clean decimal values (remove trailing zeros)
+  const cleanDecimal = (value: string | number): string => {
+    if (!value) return '';
+    const num = parseFloat(String(value));
+    if (isNaN(num)) return '';
+    // Convert to string and remove trailing zeros
+    return String(num);
+  };
+
   const editOrderItem = (item: OrderItem) => {
-    // Pastikan ukuran tetap string
-    setCurrentItem({ ...item, id: item.id, ukuran: { panjang: String(item.ukuran.panjang), lebar: String(item.ukuran.lebar) } });
+    // Pastikan ukuran tetap string (clean decimal values)
+    setCurrentItem({
+      ...item, id: item.id, ukuran: {
+        panjang: cleanDecimal(item.ukuran.panjang),
+        lebar: cleanDecimal(item.ukuran.lebar)
+      }
+    });
     setEditingItemId(item.id);
     // Tidak menghapus item dari order list, biarkan tetap ada untuk visual feedback
   };
@@ -419,7 +543,8 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
     biayaLain?: number,
     discount?: number,
     ppn?: number,
-    taxChecked?: boolean
+    taxChecked?: boolean,
+    discountType?: 'percent' | 'nominal'
   ) => {
     const itemsTotal = items.reduce((sum, item) => sum + Number(item.subTotal || 0), 0);
     let total = itemsTotal;
@@ -433,7 +558,11 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
 
     let discountAmount = 0;
     if (typeof discount !== 'undefined' && Number(discount) > 0) {
-      discountAmount = total * (Number(discount) / 100);
+      if (discountType === 'nominal') {
+        discountAmount = Number(discount);
+      } else {
+        discountAmount = total * (Number(discount) / 100);
+      }
       total -= discountAmount;
     }
 
@@ -452,110 +581,36 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
     };
   };
 
-  const handleSave = async () => {
+  const handleSave = async (shouldReset = true) => {
+    if (isSavingRef.current) return;
     try {
-      if (editingItemId && currentItem.item && currentItem.quantity && currentItem.bahan) {
-        const subTotal = calculateItemSubTotal(currentItem);
-
-        const updatedItem: OrderItem = {
-          ...currentItem,
-          id: editingItemId,
-          subTotal
-        };
-
-        // Update item yang ada secara langsung tanpa mengubah urutan
-        setOrderList(prev => 
-          prev.map(item => item.id === editingItemId ? updatedItem : item)
-        );
-        resetCurrentItem();
+      isSavingRef.current = true;
+      
+      // Validasi: admin wajib dipilih
+      if (!formData.admin) {
+        toast({
+          title: "Admin Wajib Dipilih",
+          description: "Pilih admin terlebih dahulu sebelum menyimpan orderan.",
+          variant: "destructive",
+        });
+        isSavingRef.current = false;
+        return;
       }
       
-      const totals = calculateOrderTotal(
-        orderList,
-        parseFloat(formData.jasaDesain) || 0,
-        parseFloat(formData.biayaLain) || 0,
-        formData.discount || 0,
-        formData.ppn || 10,
-        formData.taxChecked
-      );
-
-      const orderData = {
-        customer_id: formData.customerId || null,
-        customer_name: formData.customer,
-        tanggal: formData.tanggal,
-        waktu: formData.waktu || null,
-        estimasi: formData.estimasi || null,
-        estimasi_waktu: formData.estimasiWaktu || null,
-        outdoor: formData.outdoor || false,
-        laser_printing: formData.laserPrinting || false,
-        mug_nota: formData.mugNota || false,
-        jasa_desain: parseFloat(formData.jasaDesain) || 0,
-        biaya_lain: parseFloat(formData.biayaLain) || 0,
-        sub_total: totals.subtotal,
-        discount: formData.discount || 0,
-        ppn: formData.taxChecked ? (formData.ppn || 10) : null,
-        total_amount: totals.total,
-        payment_type: formData.paymentType || null,
-        bank: formData.bank || null,
-        komputer: formData.komputer || null,
-        notes: (editingOrder && 'notes' in editingOrder && editingOrder.notes) ? String(editingOrder.notes) : '',
-        status_id: formData.status_id,
-        admin_id: formData.admin || null,
-        desainer_id: formData.desainer || null,
-        down_payment: parseFloat(formData.downPayment) || null,
-        pelunasan: parseFloat(formData.pelunasan) || null,
-        tax_checked: formData.taxChecked || false,
-      } as any; // Use type assertion to bypass strict typing for now
-
-      // Saat mapping orderItems untuk insert/update ke supabase
-      const items = orderList.map((item) => {
-        // Convert product code to product name
-        const product = products?.find(p => p.kode === item.item);
-        const productName = product?.nama || item.item; // Fallback to code if name not found
-        
-        return {
-          item_name: productName, // Save product name instead of code
-          bahan: item.bahan || null,
-          panjang: item.ukuran?.panjang && item.ukuran.panjang !== '' && item.ukuran.panjang !== 'null' ? parseFloat(item.ukuran.panjang) : null,
-          lebar: item.ukuran?.lebar && item.ukuran.lebar !== '' && item.ukuran.lebar !== 'null' ? parseFloat(item.ukuran.lebar) : null,
-          quantity: parseInt(item.quantity) || 0,
-          finishing: item.finishing || null,
-          sub_total: item.subTotal || 0,
-          description: item.notes || null
-        };
-      });
-
-      if (editingOrder) {
-        updateOrder({ orderId: editingOrder.id, orderData, items });
-      } else {
-        createOrder({ orderData: { ...orderData, order_number: formData.orderNumber }, items });
+      // Validasi: metode pembayaran wajib dipilih jika ada uang muka atau pelunasan
+      const hasDownPayment = parseFloat(formData.downPayment) > 0;
+      const hasPelunasan = parseFloat(formData.pelunasan) > 0;
+      if ((hasDownPayment || hasPelunasan) && !formData.paymentType) {
+        toast({
+          title: "Metode Pembayaran Wajib",
+          description: "Pilih metode pembayaran terlebih dahulu sebelum menyimpan.",
+          variant: "destructive",
+        });
+        isSavingRef.current = false;
+        return;
       }
-      
-      onSubmit({
-        ...formData,
-        items: orderList,
-        totalPrice: formatCurrency(totals.total)
-      });
-      
-      setHasUnsavedChanges(false);
-      setHasEditChanges(false);
-      setHasFormDataChanges(false);
-      setHasItemsAdded(false);
-      setHasItemsDeleted(false);
-      setInitialFormDataSnapshot(null);
-      resetForm();
-      onClose();
-      
-      console.log('Order saved and submitted successfully');
-    } catch (error) {
-      console.error('Error saving order:', error);
-    }
-  };
 
-  const handleConfirm = async () => {
-    try {
       let updatedOrderList = orderList;
-      
       if (editingItemId && currentItem.item && currentItem.quantity && currentItem.bahan) {
         const subTotal = calculateItemSubTotal(currentItem);
 
@@ -570,15 +625,24 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
         setOrderList(updatedOrderList);
         resetCurrentItem();
       }
-      
+
       const totals = calculateOrderTotal(
         updatedOrderList,
         parseFloat(formData.jasaDesain) || 0,
         parseFloat(formData.biayaLain) || 0,
         formData.discount || 0,
         formData.ppn || 10,
-        formData.taxChecked
+        formData.taxChecked,
+        formData.discount_type
       );
+
+      const dpAmount = parseFloat(formData.downPayment) || 0;
+      const pelunasanAmount = parseFloat(formData.pelunasan) || 0;
+
+      const originalOrder = editingOrder as any;
+      const oldDp = originalOrder ? (parseFloat(originalOrder.down_payment) || 0) : 0;
+      const oldPelunasan = originalOrder ? (parseFloat(originalOrder.pelunasan) || 0) : 0;
+      const shiftId = await resolveShiftId();
 
       const orderData = {
         customer_id: formData.customerId || null,
@@ -594,17 +658,198 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
         biaya_lain: parseFloat(formData.biayaLain) || 0,
         sub_total: totals.subtotal,
         discount: formData.discount || 0,
+        discount_type: formData.discount_type || 'percent',
         ppn: formData.taxChecked ? (formData.ppn || 10) : null,
         total_amount: totals.total,
         payment_type: formData.paymentType || null,
+
+        // Separate DP payment method tracking (fixes dashboard showing wrong payment method)
+        // Only update these if the amount actually changed or it's a new order
+        dp_payment_type: !editingOrder
+          ? (dpAmount > 0 ? (formData.paymentType || null) : null)
+          : (dpAmount !== oldDp ? (formData.paymentType || null) : (originalOrder.dp_payment_type || null)),
+        dp_payment_date: !editingOrder
+          ? (dpAmount > 0 ? new Date().toISOString() : null)
+          : (dpAmount !== oldDp ? new Date().toISOString() : (originalOrder.dp_payment_date || null)),
+        dp_shift_id: !editingOrder
+          ? (dpAmount > 0 ? shiftId : null)
+          : (dpAmount !== oldDp ? shiftId : (originalOrder.dp_shift_id || null)),
+
+        // Track pelunasan date separately
+        pelunasan_payment_date: !editingOrder
+          ? (pelunasanAmount > 0 ? new Date().toISOString() : null)
+          : (pelunasanAmount !== oldPelunasan ? new Date().toISOString() : (originalOrder.pelunasan_payment_date || null)),
+        pelunasan_shift_id: !editingOrder
+          ? (pelunasanAmount > 0 ? shiftId : null)
+          : (pelunasanAmount !== oldPelunasan ? shiftId : (originalOrder.pelunasan_shift_id || null)),
+
         bank: formData.bank || null,
         komputer: formData.komputer || null,
         notes: (editingOrder && 'notes' in editingOrder && editingOrder.notes) ? String(editingOrder.notes) : '',
         status_id: formData.status_id,
         admin_id: formData.admin || null,
         desainer_id: formData.desainer || null,
-        down_payment: parseFloat(formData.downPayment) || null,
-        pelunasan: parseFloat(formData.pelunasan) || null,
+        down_payment: dpAmount || null,
+        pelunasan: pelunasanAmount || null,
+        tax_checked: formData.taxChecked || false,
+      } as any; // Use type assertion to bypass strict typing for now
+
+      // Saat mapping orderItems untuk insert/update ke supabase
+      const items = updatedOrderList.map((item) => {
+        // Convert product code to product name
+        const product = products?.find(p => p.kode === item.item);
+        const productName = product?.nama || item.item; // Fallback to code if name not found
+
+        return {
+          item_name: productName, // Save product name instead of code
+          bahan: item.bahan || null,
+          panjang: item.ukuran?.panjang && item.ukuran.panjang !== '' && item.ukuran.panjang !== 'null' ? parseFloat(item.ukuran.panjang) : null,
+          lebar: item.ukuran?.lebar && item.ukuran.lebar !== '' && item.ukuran.lebar !== 'null' ? parseFloat(item.ukuran.lebar) : null,
+          quantity: parseInt(item.quantity) || 0,
+          finishing: item.finishing || null,
+          sub_total: item.subTotal || 0,
+          description: item.notes || null
+        };
+      });
+
+      if (editingOrder) {
+        await updateOrder({ orderId: editingOrder.id, orderData, items: items as any });
+      } else if (createdOrderId) {
+        // Order was already created via handleConfirm, update it instead of creating again
+        await updateOrder({ orderId: createdOrderId, orderData, items: items as any });
+      } else {
+        await createOrder({ orderData: { ...orderData, order_number: formData.orderNumber }, items: items as any });
+        // Commit the sequence number ONLY on successful save (prevents cancelled orders from consuming numbers)
+        commitOrderNumber(formData.orderNumber);
+      }
+
+      onSubmit({
+        ...formData,
+        items: updatedOrderList,
+        totalPrice: formatCurrency(totals.total)
+      });
+
+      setHasUnsavedChanges(false);
+      setHasEditChanges(false);
+      setHasFormDataChanges(false);
+      setHasItemsAdded(false);
+      setHasItemsDeleted(false);
+      setInitialFormDataSnapshot(null);
+      setInitialOrderListSnapshot([]);
+
+      if (shouldReset) {
+        loadedOrderIdRef.current = null;
+        resetForm();
+        onClose();
+      } else {
+        setInitialFormDataSnapshot({ ...formData });
+        setInitialOrderListSnapshot([...updatedOrderList]);
+      }
+
+      return updatedOrderList; // Return the latest list for printing logic
+
+      console.log('Order saved and submitted successfully');
+    } catch (error) {
+      console.error('Error saving order:', error);
+    } finally {
+      isSavingRef.current = false;
+    }
+  };
+
+  const handleConfirm = async () => {
+    if (isSavingRef.current) return;
+    try {
+      isSavingRef.current = true;
+      // Validasi: metode pembayaran wajib dipilih jika ada uang muka atau pelunasan
+      const hasDownPayment = parseFloat(formData.downPayment) > 0;
+      const hasPelunasan = parseFloat(formData.pelunasan) > 0;
+      if ((hasDownPayment || hasPelunasan) && !formData.paymentType) {
+        toast({
+          title: "Metode Pembayaran Wajib",
+          description: "Pilih metode pembayaran terlebih dahulu sebelum mengkonfirmasi.",
+          variant: "destructive",
+        });
+        isSavingRef.current = false;
+        return;
+      }
+
+      let updatedOrderList = orderList;
+
+      if (editingItemId && currentItem.item && currentItem.quantity && currentItem.bahan) {
+        const subTotal = calculateItemSubTotal(currentItem);
+
+        const updatedItem: OrderItem = {
+          ...currentItem,
+          id: editingItemId,
+          subTotal
+        };
+
+        // Update item yang ada secara langsung tanpa mengubah urutan
+        updatedOrderList = orderList.map(item => item.id === editingItemId ? updatedItem : item);
+        setOrderList(updatedOrderList);
+        resetCurrentItem();
+      }
+
+      const totals = calculateOrderTotal(
+        updatedOrderList,
+        parseFloat(formData.jasaDesain) || 0,
+        parseFloat(formData.biayaLain) || 0,
+        formData.discount || 0,
+        formData.ppn || 10,
+        formData.taxChecked
+      );
+
+      const dpAmount2 = parseFloat(formData.downPayment) || 0;
+      const pelunasanAmount2 = parseFloat(formData.pelunasan) || 0;
+
+      const originalOrderConfirm = editingOrder as any;
+      const oldDpConfirm = originalOrderConfirm ? (parseFloat(originalOrderConfirm.down_payment) || 0) : 0;
+      const oldPelunasanConfirm = originalOrderConfirm ? (parseFloat(originalOrderConfirm.pelunasan) || 0) : 0;
+      const shiftId = await resolveShiftId();
+
+      const orderData = {
+        customer_id: formData.customerId || null,
+        customer_name: formData.customer,
+        tanggal: formData.tanggal,
+        waktu: formData.waktu || null,
+        estimasi: formData.estimasi || null,
+        estimasi_waktu: formData.estimasiWaktu || null,
+        outdoor: formData.outdoor || false,
+        laser_printing: formData.laserPrinting || false,
+        mug_nota: formData.mugNota || false,
+        jasa_desain: parseFloat(formData.jasaDesain) || 0,
+        biaya_lain: parseFloat(formData.biayaLain) || 0,
+        sub_total: totals.subtotal,
+        discount: formData.discount || 0,
+        discount_type: formData.discount_type || 'percent',
+        ppn: formData.taxChecked ? (formData.ppn || 10) : null,
+        total_amount: totals.total,
+        payment_type: formData.paymentType || null,
+        dp_payment_type: !editingOrder
+          ? (dpAmount2 > 0 ? (formData.paymentType || null) : null)
+          : (dpAmount2 !== oldDpConfirm ? (formData.paymentType || null) : (originalOrderConfirm.dp_payment_type || null)),
+        dp_payment_date: !editingOrder
+          ? (dpAmount2 > 0 ? new Date().toISOString() : null)
+          : (dpAmount2 !== oldDpConfirm ? new Date().toISOString() : (originalOrderConfirm.dp_payment_date || null)),
+        dp_shift_id: !editingOrder
+          ? (dpAmount2 > 0 ? shiftId : null)
+          : (dpAmount2 !== oldDpConfirm && dpAmount2 > 0 ? shiftId : (originalOrderConfirm.dp_shift_id || null)),
+
+        pelunasan_payment_date: !editingOrder
+          ? (pelunasanAmount2 > 0 ? new Date().toISOString() : null)
+          : (pelunasanAmount2 !== oldPelunasanConfirm ? new Date().toISOString() : (originalOrderConfirm.pelunasan_payment_date || null)),
+        pelunasan_shift_id: !editingOrder
+          ? (pelunasanAmount2 > 0 ? shiftId : null)
+          : (pelunasanAmount2 !== oldPelunasanConfirm && pelunasanAmount2 > 0 ? shiftId : (originalOrderConfirm.pelunasan_shift_id || null)),
+
+        bank: formData.bank || null,
+        komputer: formData.komputer || null,
+        notes: (editingOrder && 'notes' in editingOrder && editingOrder.notes) ? String(editingOrder.notes) : '',
+        status_id: formData.status_id,
+        admin_id: formData.admin || null,
+        desainer_id: formData.desainer || null,
+        down_payment: dpAmount2 || null,
+        pelunasan: pelunasanAmount2 || null,
         tax_checked: formData.taxChecked || false,
       } as any; // Use type assertion to bypass strict typing for now
 
@@ -621,17 +866,24 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
       }));
 
       if (editingOrder) {
-        updateOrder({ orderId: editingOrder.id, orderData, items });
+        await updateOrder({ orderId: editingOrder.id, orderData, items: items as any });
+      } else if (createdOrderId) {
+        // Order was already created via a previous confirm, update it
+        await updateOrder({ orderId: createdOrderId, orderData, items: items as any });
       } else {
-        createOrder({ orderData: { ...orderData, order_number: formData.orderNumber }, items });
+        // First time creating - store the returned order ID
+        const newOrder = await createOrder({ orderData: { ...orderData, order_number: formData.orderNumber }, items: items as any }) as any;
+        if (newOrder?.id) {
+          setCreatedOrderId(String(newOrder.id));
+        }
       }
-      
+
       onSubmit({
         ...formData,
         items: updatedOrderList,
         totalPrice: formatCurrency(totals.total)
       });
-      
+
       setHasUnsavedChanges(false);
       setHasEditChanges(false);
       setHasFormDataChanges(false);
@@ -640,19 +892,22 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
       setIsConfirmed(true); // Set confirmed state
       // Save snapshot after confirmation for tracking post-confirmation changes
       setInitialFormDataSnapshot({ ...formData });
+      setInitialOrderListSnapshot([...updatedOrderList]);
       setHasPostConfirmationChanges(false);
       // Don't close modal after confirmation
-      
+
       console.log('Order confirmed successfully');
     } catch (error) {
       console.error('Error confirming order:', error);
+    } finally {
+      isSavingRef.current = false;
     }
   };
 
   const handlePrintReceipt = async () => {
     // Map order items to include product names
     const mappedOrderList = mapOrderItemsWithNames(orderList, products || []);
-    
+
     // Untuk printOrderList dan mapping lain yang butuh string:
     const printOrderList = mappedOrderList.map(item => ({
       id: item.id,
@@ -679,46 +934,63 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
   };
 
   const handlePrintSPK = async () => {
-    // Use a fresh state read to ensure we get the latest orderList
-    const currentOrderList = orderList;
-    
-    // Map order items to include product names
-    const mappedOrderList = mapOrderItemsWithNames(currentOrderList, products || []);
-    
-    // Untuk printOrderList dan mapping lain yang butuh string:
-    const printOrderList = mappedOrderList.map(item => ({
-      id: item.id,
-      item: item.itemName || item.item, // Use name instead of code
-      quantity: parseInt(item.quantity) || 0,
-      subTotal: item.subTotal,
-      description: item.notes || '', // Add description from notes
-      finishing: item.finishing || '', // Add finishing data
-      ukuran: {
-        panjang: item.ukuran?.panjang ? String(item.ukuran.panjang) : '',
-        lebar: item.ukuran?.lebar ? String(item.ukuran.lebar) : '',
-      },
-    }));
+    try {
+      // Auto-save data before opening print overlay (don't reset form)
+      const latestOrderList = await handleSave(false);
 
-    // Get designer name from ID
-    const designer = employees.find(emp => emp.id === formData.desainer);
-    const designerName = designer?.nama || 'Belum ditugaskan';
-    
-    const orderData = {
-      orderNumber: formData.orderNumber,
-      customerName: formData.customer,
-      totalAmount: totalPrice,
-      outdoor: formData.outdoor,
-      laserPrinting: formData.laserPrinting,
-      mugNota: formData.mugNota,
-      estimasi: formData.estimasi,
-      estimasiWaktu: formData.estimasiWaktu,
-      komputer: formData.komputer || '???',
-      desainer: designerName,
-    };
+      // Wait a moment for save to complete
+      await new Promise(resolve => setTimeout(resolve, 300));
 
-    // Pause modal instead of closing it
-    setIsModalPaused(true);
-    openPrintOverlay('spk', { orderList: printOrderList, orderData });
+      // Use a fresh state read to ensure we get the latest orderList
+      const currentOrderList = latestOrderList || orderList;
+
+      // Map order items to include product names
+      const mappedOrderList = mapOrderItemsWithNames(currentOrderList, products || []);
+
+      // Untuk printOrderList dan mapping lain yang butuh string:
+      const printOrderList = mappedOrderList.map(item => ({
+        id: item.id,
+        item: item.itemName || item.item, // Use name instead of code
+        quantity: parseInt(item.quantity) || 0,
+        subTotal: item.subTotal,
+        description: item.notes || '', // Add description from notes
+        finishing: item.finishing || '', // Add finishing data
+        ukuran: {
+          panjang: item.ukuran?.panjang ? String(item.ukuran.panjang) : '',
+          lebar: item.ukuran?.lebar ? String(item.ukuran.lebar) : '',
+        },
+      }));
+
+      // Get designer name from ID
+      const designer = employees.find(emp => emp.id === formData.desainer);
+      const designerName = designer?.nama || 'Belum ditugaskan';
+
+      const currentTotalPrice = currentOrderList.reduce((sum, item) => sum + Number(item.subTotal || 0), 0);
+
+      const orderData = {
+        orderNumber: formData.orderNumber,
+        customerName: formData.customer,
+        totalAmount: currentTotalPrice,
+        outdoor: formData.outdoor,
+        laserPrinting: formData.laserPrinting,
+        mugNota: formData.mugNota,
+        estimasi: formData.estimasi,
+        estimasiWaktu: formData.estimasiWaktu,
+        komputer: formData.komputer || '-',
+        desainer: designerName,
+      };
+
+      // Pause modal instead of closing it
+      setIsModalPaused(true);
+      openPrintOverlay('spk', { orderList: printOrderList, orderData });
+    } catch (error) {
+      console.error('Error saving before print spk:', error);
+      toast({
+        title: 'Error',
+        description: 'Gagal menyimpan data sebelum print. Silakan coba lagi.',
+        variant: 'destructive',
+      });
+    }
   };
 
   const handleReopenRequestOrderModal = () => {
@@ -728,14 +1000,20 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
 
   const handlePrintNota = async () => {
     try {
-      // Auto-save data before opening print overlay
-      await handleSave();
-      
+      // Auto-save data before opening print overlay (don't reset form)
+      const latestOrderList = await handleSave(false);
+
       // Wait a moment for save to complete
-      await new Promise(resolve => setTimeout(resolve, 500));
-      
-      // Create order data for print overlay
-      const totalCalculation = calculateOrderTotal(orderList, parseFloat(formData.jasaDesain || '0'), parseFloat(formData.biayaLain || '0'), formData.discount, formData.ppn, formData.taxChecked);
+      await new Promise(resolve => setTimeout(resolve, 300));
+
+      // Create order data for print overlay using returned latestOrderList
+      const currentListToPrint = latestOrderList || orderList;
+      const totalCalculation = calculateOrderTotal(currentListToPrint, parseFloat(formData.jasaDesain || '0'), parseFloat(formData.biayaLain || '0'), formData.discount, formData.ppn, formData.taxChecked, formData.discount_type);
+
+      // Get designer name from ID
+      const designer = employees.find(emp => emp.id === formData.desainer);
+      const designerName = designer?.nama || 'Belum ditugaskan';
+
       const orderData = {
         orderNumber: formData.orderNumber,
         customerName: formData.customer,
@@ -744,22 +1022,26 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
         biayaLainnya: parseFloat(formData.biayaLain || '0'),
         downPayment: parseFloat(formData.downPayment || '0'),
         pelunasan: parseFloat(formData.pelunasan || '0'),
+        ppn: formData.ppn || 0,
+        discount: formData.discount || 0,
+        taxChecked: formData.taxChecked || false,
+        paymentType: formData.paymentType || '-',
         estimasi: formData.estimasi,
         estimasiWaktu: formData.estimasiWaktu,
-        komputer: formData.komputer,
-        desainer: formData.desainer,
+        komputer: formData.komputer || '-',
+        desainer: designerName,
       };
 
-      const orderListForPrint = orderList.map(item => {
+      const orderListForPrint = currentListToPrint.map(item => {
         // Convert product code to product name
         const product = products?.find(p => p.kode === item.item);
         const productName = product?.nama || item.item; // Fallback to code if name not found
-        
+
         return {
           id: item.id,
           item: productName, // Use product name instead of code
-          quantity: item.quantity,
-          subTotal: item.subTotal,
+          quantity: Number(item.quantity) || 0,
+          subTotal: Number(item.subTotal) || 0,
           ukuran: item.ukuran,
           description: item.notes || '',
           finishing: item.finishing,
@@ -779,17 +1061,15 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
     }
   };
 
-  const resetForm = async () => {
+  const resetForm = () => {
     let defaultStatusId = null;
     const designStatus = statuses?.find(s => s.name.toLowerCase() === 'design');
     if (designStatus) defaultStatusId = designStatus.id;
-    setOrderNumberLoading(true);
-    console.log('🔄 Resetting form and generating new order number...');
-    const num = await fetchNextOrderNumber();
-    console.log('✅ New order number for next order:', num);
+    
+    console.log('🔄 Resetting form to initial state...');
     setFormData({
       ...initialFormData,
-      orderNumber: num,
+      orderNumber: '', // Will be fetched asynchronously when opening a new order modal
       status_id: defaultStatusId,
     });
     setOrderList([]);
@@ -802,9 +1082,11 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
     setHasItemsDeleted(false);
     setHasItemFormChanges(false);
     setInitialFormDataSnapshot(null);
+    setInitialOrderListSnapshot([]);
     setIsConfirmed(false); // Reset confirmed state
     setIsModalPaused(false); // Reset modal pause state
-    setOrderNumberGenerated(true); // Mark as generated for next order
+    setCreatedOrderId(null); // Reset created order tracking
+    setOrderNumberGenerated(false); // Reset flag so next open will generate new number
     setOrderNumberLoading(false);
   };
 
@@ -819,82 +1101,120 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
     if (open && !isModalPaused) {
       setIsModalPaused(false);
     }
-    
-    if (editingOrder && open && !loadingEmployees && !loadingAdmins) {
-      console.log('editingOrder:', editingOrder);
-      if ('order_items' in editingOrder && editingOrder.order_items) {
-        console.log('order_items:', editingOrder.order_items);
+
+    if (open) {
+      if (editingOrder) {
+        if (loadedOrderIdRef.current !== editingOrder.id) {
+          console.log('📝 Loading editingOrder into form:', editingOrder.id);
+          loadedOrderIdRef.current = editingOrder.id;
+
+          setIsEditMode(true);
+          setHasEditChanges(false);
+          const dpPaymentType = (editingOrder as any).dp_payment_type || '';
+          const mainPaymentType = dpPaymentType || (editingOrder as any).payment_type || '';
+
+          const newFormData = {
+            orderNumber: (editingOrder as any).order_number || editingOrder.orderNumber || '',
+            customer: editingOrder.customer_name || editingOrder.customer || '',
+            customerId: (editingOrder as Order & { customer_id?: string }).customer_id || '',
+            tanggal: safeDateString(editingOrder.date),
+            waktu: (editingOrder as any).waktu || new Date().toTimeString().slice(0, 5),
+            estimasi: editingOrder.estimatedDate || (editingOrder as any).estimasi || '',
+            estimasiWaktu: (editingOrder as any).estimasi_waktu || '',
+            outdoor: (editingOrder as any).outdoor || false,
+            laserPrinting: (editingOrder as any).laser_printing || false,
+            mugNota: (editingOrder as any).mug_nota || false,
+            jasaDesain: (editingOrder as any).jasa_desain?.toString() || '0',
+            biayaLain: (editingOrder as any).biaya_lain?.toString() || '0',
+            subTotal: '',
+            discount: (editingOrder as any).discount || 0,
+            discount_type: (editingOrder as any).discount_type || 'percent',
+            ppn: (editingOrder as any).ppn || 10,
+            paymentType: mainPaymentType,
+            bank: (editingOrder as any).bank || '',
+            admin: (editingOrder as any).admin_id || '',
+            desainer: (editingOrder as any).desainer_id || '',
+            komputer: (editingOrder as any).komputer || '',
+            notes: (editingOrder as any).notes || '',
+            status_id: (editingOrder as any).status_id || (editingOrder as any).order_statuses?.id || null,
+            downPayment: (editingOrder as any).down_payment || '',
+            pelunasan: (editingOrder as any).pelunasan || '',
+            taxChecked: (editingOrder as any).tax_checked || false,
+            createdAt: (editingOrder as any).created_at || (editingOrder as any).createdAt || undefined,
+          };
+
+          setFormData(newFormData);
+          // Simpan snapshot data awal untuk perbandingan
+          setInitialFormDataSnapshot(newFormData);
+
+          setTotalPrice(Number((editingOrder as any).total_amount) || 0);
+          setHasUnsavedChanges(false);
+          setHasFormDataChanges(false);
+          setHasItemsAdded(false);
+          setHasItemsDeleted(false);
+          setHasItemFormChanges(false);
+          setIsConfirmed(false);
+          setIsModalPaused(false);
+          setCreatedOrderId(null);
+
+          // Set order items if available
+          if ('order_items' in editingOrder && editingOrder.order_items) {
+            const realItems = (editingOrder.order_items as any[]).map((item, index) => {
+              const product = products?.find(p => p.nama === item.item_name || p.kode === item.item_name);
+              const itemCode = product ? product.kode : item.item_name;
+
+              return {
+                id: (index + 1).toString().padStart(3, '0'),
+                bahan: item.bahan,
+                item: itemCode,
+                ukuran: {
+                  panjang: cleanDecimal(item.panjang),
+                  lebar: cleanDecimal(item.lebar)
+                },
+                quantity: item.quantity?.toString() || '',
+                finishing: item.finishing,
+                subTotal: Number(item.sub_total) || 0,
+                notes: item.description || ''
+              };
+            });
+            setOrderList(realItems);
+            setInitialOrderListSnapshot(realItems);
+          } else {
+            setInitialOrderListSnapshot([]);
+          }
+
+          // Reset item form tanpa mereset order list
+          resetCurrentItem();
+        }
+      } else {
+        // Create Mode (new order)
+        // Only run resetForm if we haven't generated/initialized for this new order session yet
+        if (!orderNumberGenerated && loadedOrderIdRef.current !== 'new') {
+          console.log('🌱 Setting up form for new order...');
+          loadedOrderIdRef.current = 'new';
+          setIsEditMode(false);
+          setHasEditChanges(false);
+          setHasItemsAdded(false);
+          setHasItemsDeleted(false);
+          setHasItemFormChanges(false);
+          setInitialFormDataSnapshot(null);
+          setIsConfirmed(false); // Reset confirmed state for new order
+          setCreatedOrderId(null); // Reset created order tracking for new order
+          resetForm();
+        }
       }
-      setIsEditMode(true);
-      setHasEditChanges(false);
-      const newFormData = {
-        orderNumber: (editingOrder as any).order_number || editingOrder.orderNumber || '',
-        customer: editingOrder.customer_name || editingOrder.customer || '',
-        customerId: (editingOrder as Order & { customer_id?: string }).customer_id || '',
-        tanggal: safeDateString(editingOrder.date),
-        waktu: (editingOrder as any).waktu || new Date().toTimeString().slice(0, 5),
-        estimasi: editingOrder.estimatedDate || (editingOrder as any).estimasi || '',
-        estimasiWaktu: (editingOrder as any).estimasi_waktu || '',
-        outdoor: (editingOrder as any).outdoor || false,
-        laserPrinting: (editingOrder as any).laser_printing || false,
-        mugNota: (editingOrder as any).mug_nota || false,
-        jasaDesain: (editingOrder as any).jasa_desain?.toString() || '0',
-        biayaLain: (editingOrder as any).biaya_lain?.toString() || '0',
-        subTotal: '',
-        discount: (editingOrder as any).discount || 0,
-        ppn: (editingOrder as any).ppn || 10,
-        paymentType: (editingOrder as any).payment_type || '',
-        bank: (editingOrder as any).bank || '',
-        admin: (editingOrder as any).admin_id || '',
-        desainer: (editingOrder as any).desainer_id || '',
-        komputer: (editingOrder as any).komputer || '',
-        notes: (editingOrder as any).notes || '',
-        status_id: (editingOrder as any).status_id || (editingOrder as any).order_statuses?.id || null,
-        downPayment: (editingOrder as any).down_payment || '',
-        pelunasan: (editingOrder as any).pelunasan || '',
-        taxChecked: (editingOrder as any).tax_checked || false,
-        createdAt: (editingOrder as any).created_at || (editingOrder as any).createdAt || undefined,
-      };
-      
-      setFormData(newFormData);
-      // Simpan snapshot data awal untuk perbandingan
-      setInitialFormDataSnapshot(newFormData);
-      
-      // Set order items if available
-      if ('order_items' in editingOrder && editingOrder.order_items) {
-        const realItems = (editingOrder.order_items as any[]).map((item, index) => ({
-          id: (index + 1).toString().padStart(3, '0'),
-          bahan: item.bahan,
-          item: item.item_name,
-          ukuran: { panjang: String(item.panjang), lebar: String(item.lebar) },
-          quantity: item.quantity?.toString() || '',
-          finishing: item.finishing,
-          subTotal: Number(item.sub_total) || 0,
-          notes: item.description || ''
-        }));
-        setOrderList(realItems);
-      }
-      
-      // Reset item form tanpa mereset order list
-      resetCurrentItem();
-    } else if (!editingOrder && open) {
-      // Reset form for new order
-      setIsEditMode(false);
-      setHasEditChanges(false);
-      setHasItemsAdded(false);
-      setHasItemsDeleted(false);
-      setHasItemFormChanges(false);
-      setInitialFormDataSnapshot(null);
-      setIsConfirmed(false); // Reset confirmed state for new order
-      resetForm();
+    } else {
+      // Modal is closed, reset the loaded order tracking ref
+      loadedOrderIdRef.current = null;
     }
-  }, [editingOrder, open, loadingEmployees, loadingAdmins]);
+  }, [editingOrder, open, loadingEmployees, loadingAdmins, products, orderNumberGenerated, isModalPaused]);
 
   // Set default status_id to 'Design' when statuses are loaded and not editing
   useEffect(() => {
     if (!editingOrder && statuses && statuses.length > 0 && open) {
       const designStatus = statuses?.find(s => s.name.toLowerCase() === 'design');
-      if (designStatus && formData.status_id !== designStatus.id) {
+      // Only set default if no status is currently selected (null)
+      if (designStatus && !formData.status_id) {
         console.log('Setting default status to Design:', designStatus.id);
         setFormData(prev => ({ ...prev, status_id: designStatus.id }));
       }
@@ -903,24 +1223,30 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
 
   // Fetch a new order number when opening the modal for a new order
   useEffect(() => {
+    let active = true;
     const fetchOrderNumber = async () => {
       // Only generate order number once when modal opens for new order
       if (orderNumberGenerated) {
         console.log('⏭️ Order number already generated, skipping...');
         return;
       }
-      
+
       setOrderNumberLoading(true);
       console.log('🔢 Generating new order number...');
       const num = await fetchNextOrderNumber();
       console.log('✅ Order number generated:', num);
-      setFormData(prev => ({ ...prev, orderNumber: num }));
-      setOrderNumberGenerated(true); // Mark as generated
-      setOrderNumberLoading(false);
+      if (active) {
+        setFormData(prev => ({ ...prev, orderNumber: num }));
+        setOrderNumberGenerated(true); // Mark as generated
+        setOrderNumberLoading(false);
+      }
     };
     if (open && !editingOrder) {
       fetchOrderNumber();
     }
+    return () => {
+      active = false;
+    };
   }, [open, editingOrder, orderNumberGenerated]);
 
   // Fungsi untuk update item saja, tanpa menutup modal utama
@@ -935,7 +1261,7 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
       };
 
       // Update item yang ada secara langsung tanpa mengubah urutan
-      setOrderList(prev => 
+      setOrderList(prev =>
         prev.map(item => item.id === editingItemId ? updatedItem : item)
       );
       resetCurrentItem();
@@ -946,37 +1272,37 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
 
   useEffect(() => {
     if (!open) return;
-    
+
     const fetchEmployees = async () => {
       try {
         setLoadingEmployees(true);
         setLoadingAdmins(true);
         const { databaseService } = await import('@/services/databaseService');
         await databaseService.initialize();
-        
+
         // Fetch all active employees
         const allEmployees = await databaseService.query<Employee>('employees', {
           where: { status: 'Aktif' },
           orderBy: { column: 'nama', direction: 'asc' }
         });
-        
+
         console.log('All employees fetched:', allEmployees);
-        
+
         // Filter designers and admins from all employees
-        const designers = allEmployees.filter(emp => 
-          emp.posisi?.toLowerCase().includes('desain') || 
+        const designers = allEmployees.filter(emp =>
+          emp.posisi?.toLowerCase().includes('desain') ||
           emp.posisi?.toLowerCase().includes('design')
         );
-        const admins = allEmployees.filter(emp => 
+        const admins = allEmployees.filter(emp =>
           emp.posisi?.toLowerCase().includes('admin')
         );
-        
+
         console.log('Designers:', designers);
         console.log('Admins:', admins);
-        
+
         setEmployees(designers);
         setAdmins(admins);
-        
+
         setLoadingEmployees(false);
         setLoadingAdmins(false);
       } catch (error) {
@@ -985,20 +1311,141 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
         setLoadingAdmins(false);
       }
     };
-    
+
     fetchEmployees();
   }, [open]);
+
+  // Function to check if there are any unsaved changes
+  const checkIfHasChanges = () => {
+    // If modal is not open, there are no changes to preserve
+    if (!open) return false;
+
+    // Check if there are any changes in the item form being filled (user typed something but didn't add it)
+    const hasItemFormChanges = !!(
+      currentItem.item ||
+      currentItem.bahan ||
+      currentItem.quantity ||
+      currentItem.ukuran.panjang ||
+      currentItem.ukuran.lebar ||
+      currentItem.finishing !== 'Lembaran'
+    );
+    if (hasItemFormChanges) return true;
+
+    if (isEditMode) {
+      // In Edit Mode: compare current states with initial snapshots
+      if (!initialFormDataSnapshot) return false;
+
+      const hasCustomerChanged = formData.customer !== initialFormDataSnapshot.customer;
+      const hasDateChanged = formData.tanggal !== initialFormDataSnapshot.tanggal;
+      const hasWaktuChanged = formData.waktu !== initialFormDataSnapshot.waktu;
+      const hasAdminChanged = formData.admin !== initialFormDataSnapshot.admin;
+      const hasDesainerChanged = formData.desainer !== initialFormDataSnapshot.desainer;
+      const hasStatusChanged = formData.status_id !== initialFormDataSnapshot.status_id;
+      const hasJasaDesainChanged = (formData.jasaDesain || '0') !== (initialFormDataSnapshot.jasaDesain || '0');
+      const hasBiayaLainChanged = (formData.biayaLain || '0') !== (initialFormDataSnapshot.biayaLain || '0');
+      const hasDiscountChanged = formData.discount !== initialFormDataSnapshot.discount;
+      const hasPpnChanged = formData.ppn !== initialFormDataSnapshot.ppn;
+      const hasPaymentTypeChanged = formData.paymentType !== initialFormDataSnapshot.paymentType;
+      const hasBankChanged = formData.bank !== initialFormDataSnapshot.bank;
+      const hasKomputerChanged = formData.komputer !== initialFormDataSnapshot.komputer;
+      const hasNotesChanged = formData.notes !== initialFormDataSnapshot.notes;
+      const hasOutdoorChanged = formData.outdoor !== initialFormDataSnapshot.outdoor;
+      const hasLaserPrintingChanged = formData.laserPrinting !== initialFormDataSnapshot.laserPrinting;
+      const hasMugNotaChanged = formData.mugNota !== initialFormDataSnapshot.mugNota;
+      const hasEstimasiChanged = formData.estimasi !== initialFormDataSnapshot.estimasi;
+      const hasEstimasiWaktuChanged = formData.estimasiWaktu !== initialFormDataSnapshot.estimasiWaktu;
+      const hasDownPaymentChanged = (formData.downPayment || '0') !== (initialFormDataSnapshot.downPayment || '0');
+      const hasPelunasanChanged = (formData.pelunasan || '0') !== (initialFormDataSnapshot.pelunasan || '0');
+      const hasTaxCheckedChanged = formData.taxChecked !== initialFormDataSnapshot.taxChecked;
+
+      if (
+        hasCustomerChanged || hasDateChanged || hasWaktuChanged || hasAdminChanged ||
+        hasDesainerChanged || hasStatusChanged || hasJasaDesainChanged || hasBiayaLainChanged ||
+        hasDiscountChanged || hasPpnChanged || hasPaymentTypeChanged || hasBankChanged ||
+        hasKomputerChanged || hasNotesChanged || hasOutdoorChanged || hasLaserPrintingChanged ||
+        hasMugNotaChanged || hasEstimasiChanged || hasEstimasiWaktuChanged || hasDownPaymentChanged ||
+        hasPelunasanChanged || hasTaxCheckedChanged
+      ) {
+        return true;
+      }
+
+      // Compare order lists
+      if (orderList.length !== initialOrderListSnapshot.length) return true;
+      for (let i = 0; i < orderList.length; i++) {
+        const item = orderList[i];
+        const initItem = initialOrderListSnapshot[i];
+        if (!initItem) return true;
+        if (
+          item.bahan !== initItem.bahan ||
+          item.item !== initItem.item ||
+          item.ukuran.panjang !== initItem.ukuran.panjang ||
+          item.ukuran.lebar !== initItem.ukuran.lebar ||
+          item.quantity !== initItem.quantity ||
+          item.finishing !== initItem.finishing ||
+          item.notes !== initItem.notes ||
+          item.subTotal !== initItem.subTotal
+        ) {
+          return true;
+        }
+      }
+    } else {
+      // In Create Mode (New Order): check if any customizable field is customized
+      const hasCustomer = formData.customer !== '';
+      const hasEstimasi = formData.estimasi !== '';
+      const hasEstimasiWaktu = formData.estimasiWaktu !== '';
+      const hasOutdoor = formData.outdoor !== false;
+      const hasLaserPrinting = formData.laserPrinting !== false;
+      const hasMugNota = formData.mugNota !== false;
+      const hasJasaDesain = formData.jasaDesain !== '' && formData.jasaDesain !== '0';
+      const hasBiayaLain = formData.biayaLain !== '' && formData.biayaLain !== '0';
+      const hasDiscount = formData.discount !== 0;
+      const hasPaymentType = formData.paymentType !== '';
+      const hasBank = formData.bank !== '';
+      const hasAdmin = formData.admin !== '';
+      const hasDesainer = formData.desainer !== '';
+      const hasKomputer = formData.komputer !== '';
+      const hasNotes = formData.notes !== '';
+      const hasDownPayment = formData.downPayment !== '' && formData.downPayment !== '0';
+      const hasPelunasan = formData.pelunasan !== '' && formData.pelunasan !== '0';
+      const hasTaxChecked = formData.taxChecked !== false;
+      const hasItems = orderList.length > 0;
+
+      if (
+        hasCustomer || hasEstimasi || hasEstimasiWaktu || hasOutdoor ||
+        hasLaserPrinting || hasMugNota || hasJasaDesain || hasBiayaLain ||
+        hasDiscount || hasPaymentType || hasBank || hasAdmin || hasDesainer ||
+        hasKomputer || hasNotes || hasDownPayment || hasPelunasan || hasTaxChecked || hasItems
+      ) {
+        return true;
+      }
+    }
+
+    return false;
+  };
+
+  const closeAndReset = () => {
+    console.log('🚪 Modal closing, resetting order number flag...');
+    loadedOrderIdRef.current = null;
+    setOrderNumberGenerated(false); // Reset flag so next open will generate new number
+    resetForm();
+    onClose();
+  };
 
   // Function to handle modal close with unsaved changes check
   const handleModalClose = (newOpen: boolean) => {
     if (!newOpen) {
+      if (!open) {
+        // Modal is already closed, ignore this event to prevent resetting a newly opened modal!
+        console.log('⚠️ Ignoring late close event because modal is already closed.');
+        return;
+      }
       // Always allow closing if not paused (user explicitly wants to close)
       if (!isModalPaused) {
-        // Reset all states when closing
-        console.log('🚪 Modal closing, resetting order number flag...');
-        setOrderNumberGenerated(false); // Reset flag so next open will generate new number
-        resetForm();
-        onClose();
+        if (checkIfHasChanges()) {
+          setShowConfirmClose(true);
+        } else {
+          closeAndReset();
+        }
       }
     } else {
       // Reset modal pause state when modal is opened
@@ -1015,136 +1462,211 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
   }, [isModalPaused, open]);
 
   return (
-    <Dialog open={open && !isModalPaused} onOpenChange={handleModalClose}>
-      <DialogContent 
-        className="max-w-7xl h-[95vh] max-h-[95vh] p-0 flex flex-col animate-in fade-in-0 zoom-in-95 duration-300"
-        onOpenAutoFocus={(e) => e.preventDefault()}
-        onPointerDownOutside={(e) => {
-          // Prevent closing when clicking outside
-          e.preventDefault();
-        }}
-        onEscapeKeyDown={(e) => {
-          // Prevent closing when pressing Escape key
-          e.preventDefault();
-        }}
-      >
-        <DialogHeader className="px-4 py-3 border-b flex-shrink-0">
-          <DialogTitle className="text-lg font-bold text-left">
-            {editingOrder
-              ? `Edit Order${formData.orderNumber ? ` ${formData.orderNumber}` : ''}`
-              : `Request Order${formData.orderNumber ? ` ${formData.orderNumber}` : ''}`}
-          </DialogTitle>
-        </DialogHeader>
-        
-        <div className="flex-1 overflow-hidden">
-          <form onSubmit={handleSubmit} className="h-full flex flex-col">
-            <div className="flex-1 flex overflow-hidden">
-              <div className="w-1/2 border-r flex flex-col">
-                <ScrollArea className="flex-1">
-                  <div className="p-4">
-                    <CustomerInfoSection 
-                      formData={formData}
-                      onFormDataChange={handleFormDataChange}
-                      isEditMode={isEditMode}
-                    />
-                    <ItemFormSection
-                      currentItem={currentItem}
-                      updateCurrentItem={updateCurrentItem}
-                      resetCurrentItem={resetCurrentItem}
-                      editingItemId={editingItemId}
-                      onSave={handleSave}
-                      onAddItem={addToOrderList}
-                      onUpdateItem={handleUpdateItem}
-                      isSaving={isCreatingOrder || isUpdatingOrder}
-                      nextItemId={generateNextItemId()}
-                      onOpenAddStockModal={() => setShowAddStockModal(true)}
-                      onEditingStateChange={(isEditing) => {
-                        // This will be handled by the existing editingItemId state
-                      }}
-                    />
-                  </div>
-                </ScrollArea>
-              </div>
-
-              <div className="w-1/2 flex flex-col">
-                <ScrollArea className="flex-1">
-                  <div className="p-4">
-                    <OrderListSection
-                      orderList={orderList}
-                      onEditItem={editOrderItem}
-                      onDeleteItem={deleteFromOrderList}
-                      editingItemId={editingItemId}
-                    />
-                    <ServiceCostSection
-                      formData={formData}
-                      totalPrice={totalPrice}
-                      onFormDataChange={handleFormDataChange}
-                      designers={employees}
-                      loadingDesigners={loadingEmployees}
-                      admins={admins}
-                      loadingAdmins={loadingAdmins}
-                      isEditingItem={!!editingItemId}
-                    />
-                  </div>
-                </ScrollArea>
-
-                <PriceSummarySection
-                  formData={{
-                    ...formData,
-                    payment_method: formData.paymentType,
-                    downPayment: formData.downPayment,
-                    pelunasan: formData.pelunasan,
-                    taxChecked: formData.taxChecked,
-                  }}
-                  totalPrice={totalPrice}
-                  subtotal={orderList.reduce((sum, item) => sum + Number(item.subTotal || 0), 0)}
-                  onFormDataChange={handleFormDataChange}
-                />
-              </div>
+    <>
+      <Dialog open={open && !isModalPaused} onOpenChange={handleModalClose}>
+        <DialogContent
+          className="max-w-7xl h-[95vh] max-h-[95vh] p-0 flex flex-col animate-in fade-in-0 zoom-in-95 duration-300"
+          onOpenAutoFocus={(e) => e.preventDefault()}
+          onPointerDownOutside={(e) => {
+            // Prevent closing when clicking outside
+            e.preventDefault();
+          }}
+          onEscapeKeyDown={(e) => {
+            // Prevent closing when pressing Escape key
+            e.preventDefault();
+          }}
+        >
+          <DialogHeader className="px-4 py-3 border-b flex-shrink-0 flex-row items-center justify-between">
+            <DialogTitle className="text-lg font-bold text-left">
+              {editingOrder
+                ? `Edit Order${formData.orderNumber ? ` ${formData.orderNumber}` : ''}`
+                : `Request Order${formData.orderNumber ? ` ${formData.orderNumber}` : ''}`}
+            </DialogTitle>
+            <div className="flex items-center gap-2">
             </div>
+          </DialogHeader>
 
-            <OrderActionButtons
-              onNew={resetForm}
-              onSave={handleSave}
-              onConfirm={handleConfirm}
-              onSubmit={handlePrintReceipt}
-              onPrintSPK={handlePrintSPK}
-              onPrintNota={handlePrintNota}
-              isSaving={isCreatingOrder || isUpdatingOrder}
-              hasUnsavedChanges={hasUnsavedChanges}
-              disabledPrintSPK={!formData.admin || !formData.desainer}
-              disabledSaveOrder={orderList.length === 0}
-              isEditingItem={!!editingItemId}
-              isEditMode={isEditMode}
-              hasEditChanges={hasEditChanges || hasFormDataChanges || hasItemsAdded || hasItemsDeleted}
-              isConfirmed={isConfirmed}
-              hasPostConfirmationChanges={hasPostConfirmationChanges}
-            >
-              <div className="flex items-center gap-2 mr-2">
-                {statusesLoading ? (
-                  <span className="text-sm text-gray-500">Loading statuses...</span>
-                ) : (
-                  <Select
-                    value={formData.status_id?.toString() || ''}
-                    onValueChange={(value) => handleFormDataChange('status_id', value ? Number(value) : null)}
-                  >
-                    <SelectTrigger className="w-[140px] font-semibold">
-                      <SelectValue placeholder="Pilih Status" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {statuses?.map(status => (
-                        <SelectItem key={status.id} value={status.id.toString()}>
-                          {status.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
+          <div className="flex-1 overflow-hidden">
+            <form onSubmit={handleSubmit} className="h-full flex flex-col">
+              <div className="flex-1 flex overflow-hidden">
+                <div className="w-1/2 border-r flex flex-col">
+                  <ScrollArea className="flex-1">
+                    <div className="p-4">
+                      <CustomerInfoSection
+                        formData={formData}
+                        onFormDataChange={handleFormDataChange}
+                        isEditMode={isEditMode}
+                        rightHeaderExtra={
+                          <div className="flex items-center gap-2">
+                            {templates.length > 0 && (
+                              <Select onValueChange={handleLoadTemplate}>
+                                <SelectTrigger className="w-[120px] h-7 text-[12px] font-semibold border-gray-300">
+                                  <SelectValue placeholder="Pilih Template" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {templates.map((t) => (
+                                    <div key={t.id} className="flex flex-row items-center justify-between group px-1">
+                                      <SelectItem value={t.id} className="flex-1 text-xs">
+                                        {t.name}
+                                      </SelectItem>
+                                      <button
+                                        type="button"
+                                        className="mr-1 p-1 text-red-500 opacity-0 group-hover:opacity-100 hover:bg-red-50 rounded transition-opacity cursor-pointer"
+                                        onClick={(e) => {
+                                          e.preventDefault();
+                                          e.stopPropagation();
+                                          if (window.confirm('Hapus template ini?')) {
+                                            deleteTemplate(t.id);
+                                          }
+                                        }}
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            )}
+                          </div>
+                        }
+                        rightActionExtra={
+                          <div className="mb-0.5">
+                            {!showSaveTemplate ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-7 w-8 p-0 border-[#0050C8] text-[#0050C8] hover:bg-[#0050C8] hover:text-white"
+                                onClick={() => setShowSaveTemplate(true)}
+                                disabled={orderList.length === 0}
+                                title="Simpan sebagai template"
+                              >
+                                <Save className="w-8 h-4" />
+                              </Button>
+                            ) : (
+                              <div className="flex items-center gap-1 animate-in fade-in zoom-in-95 absolute right-12 bottom-0 mb-1 z-10 bg-white p-1 border rounded shadow-sm">
+                                <Input
+                                  autoFocus
+                                  placeholder="Nama..."
+                                  className="h-7 text-[10px] w-[100px]"
+                                  value={templateName}
+                                  onChange={(e) => setTemplateName(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      handleSaveTemplate();
+                                    } else if (e.key === 'Escape') {
+                                      setShowSaveTemplate(false);
+                                    }
+                                  }}
+                                />
+                                <Button type="button" size="sm" className="h-7 px-2 text-[10px]" onClick={handleSaveTemplate}>
+                                  OK
+                                </Button>
+                              </div>
+                            )}
+                          </div>
+                        }
+                      />
+                      <ItemFormSection
+                        currentItem={currentItem}
+                        updateCurrentItem={updateCurrentItem}
+                        resetCurrentItem={resetCurrentItem}
+                        editingItemId={editingItemId}
+                        onSave={handleSave}
+                        onAddItem={addToOrderList}
+                        onUpdateItem={handleUpdateItem}
+                        isSaving={isCreatingOrder || isUpdatingOrder}
+                        nextItemId={generateNextItemId()}
+                        onOpenAddStockModal={() => setShowAddStockModal(true)}
+                        onEditingStateChange={(isEditing) => {
+                          // This will be handled by the existing editingItemId state
+                        }}
+                      />
+                    </div>
+                  </ScrollArea>
+                </div>
+
+                <div className="w-1/2 flex flex-col">
+                  <ScrollArea className="flex-1">
+                    <div className="p-4">
+                      <OrderListSection
+                        orderList={orderList}
+                        onEditItem={editOrderItem}
+                        onDeleteItem={deleteFromOrderList}
+                        editingItemId={editingItemId}
+                      />
+                      <ServiceCostSection
+                        formData={formData}
+                        totalPrice={totalPrice}
+                        onFormDataChange={handleFormDataChange}
+                        designers={employees}
+                        loadingDesigners={loadingEmployees}
+                        admins={admins}
+                        loadingAdmins={loadingAdmins}
+                        isEditingItem={!!editingItemId}
+                      />
+                    </div>
+                  </ScrollArea>
+
+                  <PriceSummarySection
+                    formData={{
+                      ...formData,
+                      payment_method: formData.paymentType,
+                      downPayment: formData.downPayment,
+                      pelunasan: formData.pelunasan,
+                      taxChecked: formData.taxChecked,
+                    }}
+                    totalPrice={totalPrice}
+                    subtotal={orderList.reduce((sum, item) => sum + Number(item.subTotal || 0), 0)}
+                    onFormDataChange={handleFormDataChange}
+                  />
+                </div>
               </div>
-            </OrderActionButtons>
-          </form>
-        </div>
-      </DialogContent>
+
+              <OrderActionButtons
+                onNew={resetForm}
+                onSave={handleSave}
+                onConfirm={handleConfirm}
+                onSubmit={handlePrintReceipt}
+                onPrintSPK={handlePrintSPK}
+                onPrintNota={handlePrintNota}
+                isSaving={isCreatingOrder || isUpdatingOrder}
+                hasUnsavedChanges={hasUnsavedChanges}
+                disabledPrintSPK={!formData.admin || !formData.desainer}
+                disabledSaveOrder={orderList.length === 0}
+                isEditingItem={!!editingItemId}
+                isEditMode={isEditMode}
+                hasEditChanges={hasEditChanges || hasFormDataChanges || hasItemsAdded || hasItemsDeleted}
+                isConfirmed={isConfirmed}
+                hasPostConfirmationChanges={hasPostConfirmationChanges}
+              >
+                <div className="flex items-center gap-2 mr-2">
+                  {statusesLoading ? (
+                    <span className="text-sm text-gray-500">Loading statuses...</span>
+                  ) : (
+                    <Select
+                      value={formData.status_id?.toString() || ''}
+                      onValueChange={(value) => handleFormDataChange('status_id', value ? Number(value) : null)}
+                    >
+                      <SelectTrigger className="w-[140px] font-semibold">
+                        <SelectValue placeholder="Pilih Status" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {statuses?.map(status => (
+                          <SelectItem key={status.id} value={status.id.toString()}>
+                            {status.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                </div>
+              </OrderActionButtons>
+            </form>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Print Overlay */}
       <PrintOverlay
@@ -1155,15 +1677,16 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
         orderList={printData.orderList}
         orderData={printData.orderData}
         printType={printType}
+        showPayButton={false}
         preventCloseOnOutsideClick={true}
         onCloseAndReopenRequestOrder={(printType === 'spk' || printType === 'nota') ? () => {
           // Resume modal when PrintOverlay is closed
           console.log('PrintOverlay closed, resuming RequestOrderModal for type:', printType);
           console.log('Current isModalPaused state:', isModalPaused);
-          
+
           // Force modal to be visible by setting isModalPaused to false
           setIsModalPaused(false);
-          
+
           // Ensure modal is fully visible by forcing a re-render
           setTimeout(() => {
             console.log('Modal resume completed, isModalPaused:', isModalPaused);
@@ -1172,9 +1695,6 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
           }, 50);
         } : undefined}
       />
-
-      {/* Print Nota Overlay */}
-      {/* This section is removed as per the edit hint */}
 
       {/* Add Stock Modal */}
       <AddStockModal
@@ -1185,7 +1705,44 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
           refetchMaterials();
         }}
       />
-    </Dialog>
+
+      {/* Confirm Close Alert Dialog */}
+      <AlertDialog open={showConfirmClose} onOpenChange={setShowConfirmClose}>
+        <AlertDialogContent className="z-[100] max-w-md bg-white border border-gray-100 rounded-2xl p-6 shadow-2xl animate-in fade-in-0 zoom-in-95 duration-200">
+          <AlertDialogHeader className="space-y-3">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-50 p-3 text-amber-600 sm:mx-0">
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="h-6 w-6">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+              </svg>
+            </div>
+            <AlertDialogTitle className="text-xl font-semibold text-gray-900 font-sans tracking-tight">
+              Tutup Tanpa Menyimpan?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-sm text-gray-500 font-sans leading-relaxed">
+              Anda memiliki perubahan yang belum disimpan di orderan ini. Jika Anda menutup orderan sekarang, semua perubahan tersebut akan hilang secara permanen.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="mt-6 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <AlertDialogCancel
+              className="mt-0 w-full sm:w-auto px-4 py-2 border border-gray-200 text-gray-700 font-semibold text-sm rounded-xl hover:bg-gray-50 transition-colors focus:ring-0 focus:ring-offset-0"
+              onClick={() => setShowConfirmClose(false)}
+            >
+              Batal
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="w-full sm:w-auto px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold text-sm rounded-xl transition-colors focus:ring-0 focus:ring-offset-0"
+              onClick={() => {
+                setShowConfirmClose(false);
+                closeAndReset();
+              }}
+            >
+              Yakin, Tutup
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+
   );
 };
 

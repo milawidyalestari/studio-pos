@@ -1,630 +1,467 @@
-import { useState, useEffect } from "react";
-import { useProducts } from "@/hooks/useProducts";
-import { useCashDrawer } from "@/hooks/useCashDrawer";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { Search, Plus, Minus, Trash2, ShoppingCart, Settings, AlertCircle } from "lucide-react";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import CashDrawerSettings from "@/components/CashDrawerSettings";
 
-interface CartItem {
-  kode: string;
-  nama: string;
-  hargaJual: number;
-  qty: number;
-  isPriceEditable: boolean; // Track if price can be manually edited
-  manualTotal?: number; // Manual total override for this item
-}
+import React, { useState, useEffect } from 'react';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Separator } from '@/components/ui/separator';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { 
+  Receipt, 
+  Settings, 
+  DollarSign, 
+  CreditCard, 
+  Wallet,
+  Calculator,
+  CheckCircle,
+  XCircle,
+  Loader2
+} from 'lucide-react';
 
 const Cashier = () => {
-  const [searchTerm, setSearchTerm] = useState("");
-  const [cart, setCart] = useState<CartItem[]>([]);
-  const [paymentMethod, setPaymentMethod] = useState<string>('cash');
-  const [cashReceived, setCashReceived] = useState<string>('');
-  const [showCashDrawerSettings, setShowCashDrawerSettings] = useState(false);
-  const [cashDrawerSettings, setCashDrawerSettings] = useState({
-    port: 'COM1',
-    baudRate: 9600,
-    timeout: 5000,
-    autoOpen: true,
-  });
+  const [display, setDisplay] = useState('0.00');
+  const [currentTotal, setCurrentTotal] = useState(0);
+  const [items, setItems] = useState<Array<{id: string, name: string, price: number, qty: number}>>([]);
+  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card' | 'transfer'>('cash');
+  const [cashReceived, setCashReceived] = useState('');
+  const [change, setChange] = useState(0);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [transactionResult, setTransactionResult] = useState<any>(null);
 
-  const { data: products = [], isLoading } = useProducts();
-  const { openCashDrawer, isOpening, error: cashDrawerError } = useCashDrawer();
-
-  // Filter products based on search
-  const filteredProducts = products.filter((product) =>
-    product.nama?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    product.kode?.toLowerCase().includes(searchTerm.toLowerCase())
-  ).map(product => ({
-    ...product,
-    // Map snake_case to camelCase for consistency
-    hargaJual: product.harga_jual
-  }));
-
-  // Format currency to IDR
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('id-ID', {
-      style: 'currency',
-      currency: 'IDR',
-      minimumFractionDigits: 0,
-    }).format(amount);
+  const handleNumberInput = (num: string) => {
+    if (display === '0.00') {
+      setDisplay(num + '.00');
+    } else {
+      setDisplay(prev => {
+        const [integer, decimal] = prev.split('.');
+        if (decimal.length < 2) {
+          return integer + '.' + decimal + num;
+        }
+        return (parseInt(integer + decimal) / 10 + parseInt(num) / 100).toFixed(2);
+      });
+    }
   };
 
-  // Calculate total
-  const calculateTotal = () => {
-    return cart.reduce((sum, item) => {
-      // Use manual total if available, otherwise calculate from price * qty
-      return sum + (item.manualTotal ?? (item.hargaJual * item.qty));
-    }, 0);
+  const handleClear = () => {
+    setDisplay('0.00');
+    setCashReceived('');
+    setChange(0);
+    setTransactionResult(null);
   };
 
-  // Add product to cart
-  const handleAddToCart = (product: any) => {
-    const existingItem = cart.find(item => item.kode === product.kode);
-    
+  const handleSubtotal = () => {
+    const subtotal = items.reduce((sum, item) => sum + (item.price * item.qty), 0);
+    setDisplay(subtotal.toFixed(2));
+  };
+
+  const handleTotal = () => {
+    const total = items.reduce((sum, item) => sum + (item.price * item.qty), 0);
+    setCurrentTotal(total);
+    setDisplay(total.toFixed(2));
+  };
+
+  const handleAddItem = (name: string, price: number) => {
+    const existingItem = items.find(item => item.name === name);
     if (existingItem) {
-      setCart(cart.map(item =>
-        item.kode === product.kode
+      setItems(prev => prev.map(item => 
+        item.name === name 
           ? { ...item, qty: item.qty + 1 }
           : item
       ));
     } else {
-      // Check if price is locked (kunci_harga = true)
-      const isPriceLocked = product.kunci_harga === true;
-      const hasPrice = product.harga_jual && product.harga_jual > 0;
-      
-      setCart([...cart, {
-        kode: product.kode,
-        nama: product.nama,
-        hargaJual: product.harga_jual || 0,
-        qty: 1,
-        // Price is editable only if:
-        // 1. Price is NOT locked AND
-        // 2. Either no price exists OR price is 0
-        isPriceEditable: !isPriceLocked && !hasPrice
-      }]);
-    }
-    setSearchTerm(""); // Clear search after adding
-  };
-
-  // Update quantity
-  const handleUpdateQuantity = (kode: string, qty: number) => {
-    if (qty <= 0) {
-      handleRemoveFromCart(kode);
-      return;
-    }
-    
-    setCart(cart.map(item =>
-      item.kode === kode
-        ? { ...item, qty }
-        : item
-    ));
-  };
-
-  // Update price manually
-  const handleUpdatePrice = (kode: string, price: number) => {
-    setCart(cart.map(item =>
-      item.kode === kode
-        ? { ...item, hargaJual: price }
-        : item
-    ));
-  };
-
-  // Update manual total for item
-  const handleUpdateManualTotal = (kode: string, total: number) => {
-    setCart(cart.map(item =>
-      item.kode === kode
-        ? { ...item, manualTotal: total > 0 ? total : undefined }
-        : item
-    ));
-  };
-
-  // Clear manual total for item
-  const handleClearManualTotal = (kode: string) => {
-    setCart(cart.map(item =>
-      item.kode === kode
-        ? { ...item, manualTotal: undefined }
-        : item
-    ));
-  };
-
-  // Set all items to manual total mode
-  const handleSetAllManual = () => {
-    setCart(cart.map(item => ({
-      ...item,
-      manualTotal: item.hargaJual * item.qty
-    })));
-  };
-
-  // Clear all manual totals
-  const handleClearAllManual = () => {
-    setCart(cart.map(item => ({
-      ...item,
-      manualTotal: undefined
-    })));
-  };
-
-  // Remove from cart
-  const handleRemoveFromCart = (kode: string) => {
-    setCart(cart.filter(item => item.kode !== kode));
-  };
-
-  // Open cash drawer
-  const handleOpenCashDrawer = async () => {
-    try {
-      await openCashDrawer({
-        port: cashDrawerSettings.port,
-        baudRate: cashDrawerSettings.baudRate,
-        timeout: cashDrawerSettings.timeout,
-      });
-    } catch (error) {
-      console.error('Failed to open cash drawer:', error);
+      const newItem = {
+        id: Date.now().toString(),
+        name,
+        price,
+        qty: 1
+      };
+      setItems(prev => [...prev, newItem]);
     }
   };
 
-  // Complete transaction
-  const handleCompleteTransaction = async () => {
-    if (cart.length === 0) {
-      alert('Keranjang belanja kosong!');
-      return;
-    }
+  const handleRemoveItem = (itemId: string) => {
+    setItems(prev => prev.filter(item => item.id !== itemId));
+  };
 
-    if (!paymentMethod) {
-      alert('Pilih metode pembayaran terlebih dahulu!');
-      return;
+  const handleQuantityChange = (itemId: string, newQty: number) => {
+    if (newQty <= 0) {
+      handleRemoveItem(itemId);
+    } else {
+      setItems(prev => prev.map(item => 
+        item.id === itemId 
+          ? { ...item, qty: newQty }
+          : item
+      ));
     }
+  };
 
-    // Jika pembayaran tunai, pastikan uang diterima mencukupi
-    if (paymentMethod === 'cash') {
-      const total = calculateTotal();
-      const received = parseFloat(cashReceived || '0');
-      if (isNaN(received) || received <= 0) {
-        alert('Masukkan jumlah uang tunai yang diterima.');
-        return;
-      }
-      if (received < total) {
-        const shortage = total - received;
-        alert(`Uang diterima kurang: ${formatCurrency(shortage)}`);
-        return;
-      }
-    }
-
-    // Check if all items have valid totals (either price*qty or manual total)
-    const itemsWithoutValidTotal = cart.filter(item => {
-      const calculatedTotal = item.hargaJual * item.qty;
-      const manualTotal = item.manualTotal;
-      return (!manualTotal || manualTotal <= 0) && (!item.hargaJual || item.hargaJual <= 0 || calculatedTotal <= 0);
-    });
-    
-    if (itemsWithoutValidTotal.length > 0) {
-      alert(`Harap masukkan harga atau total yang valid untuk: ${itemsWithoutValidTotal.map(item => item.nama).join(', ')}`);
-      return;
-    }
-
+  const handlePayment = async () => {
     const total = calculateTotal();
     
-    // Open cash drawer if auto open is enabled and payment method is cash
-    if (cashDrawerSettings.autoOpen && paymentMethod === 'cash') {
-      try {
-        await handleOpenCashDrawer();
-      } catch (error) {
-        console.error('Failed to open cash drawer:', error);
-        // Continue with transaction even if cash drawer fails
-      }
+    if (paymentMethod === 'cash' && cashReceived) {
+      const cashAmount = parseFloat(cashReceived);
+      const changeAmount = cashAmount - total;
+      setChange(changeAmount);
     }
-    
-    alert(
-      `Transaksi Berhasil!\n\n` +
-      `Total: ${formatCurrency(total)}\n` +
-      `Metode Pembayaran: ${paymentMethod}\n\n` +
-      `Terima kasih!`
-    );
-
-    // Reset cart and payment method
-    setCart([]);
-    setPaymentMethod('cash');
-    setCashReceived('');
   };
 
-  // Clear cart
-  const handleClearCart = () => {
-    if (cart.length > 0 && confirm('Hapus semua item dari keranjang?')) {
-      setCart([]);
-      setPaymentMethod("");
+  const handleCompleteTransaction = async () => {
+    if (items.length === 0) return;
+
+    setIsProcessing(true);
+    setTransactionResult(null);
+
+    try {
+      const total = calculateTotal();
+      
+      // Create transaction data
+      const transaction = {
+        id: `TXN-${Date.now()}`,
+        timestamp: new Date(),
+        items: items.map(item => ({
+          name: item.name,
+          price: item.price,
+          quantity: item.qty,
+          total: item.price * item.qty
+        })),
+        subtotal: total - (total * 0.11),
+        tax: total * 0.11,
+        total: total,
+        paymentMethod,
+        change: change
+      };
+
+      // Simulate transaction processing
+      await new Promise(resolve => setTimeout(resolve, 2000));
+
+      setTransactionResult({
+        success: true,
+        transactionId: transaction.id,
+        printed: false,
+        drawerOpened: false,
+        displayUpdated: false
+      });
+
+      // Reset for next transaction
+      setItems([]);
+      setDisplay('0.00');
+      setCurrentTotal(0);
+      setCashReceived('');
+      setChange(0);
+
+    } catch (error: any) {
+      setTransactionResult({
+        success: false,
+        error: error.message
+      });
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const calculateTotal = () => {
+    const subtotal = items.reduce((sum, item) => sum + (item.price * item.qty), 0);
+    const tax = subtotal * 0.11;
+    return subtotal + tax;
+  };
+
+  const getPaymentMethodIcon = (method: string) => {
+    switch (method) {
+      case 'cash':
+        return <Wallet className="h-4 w-4" />;
+      case 'card':
+        return <CreditCard className="h-4 w-4" />;
+      case 'transfer':
+        return <DollarSign className="h-4 w-4" />;
+      default:
+        return <DollarSign className="h-4 w-4" />;
+    }
+  };
+
+  const getTransactionStatusIcon = () => {
+    if (!transactionResult) return null;
+    
+    if (transactionResult.success) {
+      return <CheckCircle className="h-5 w-5 text-green-600" />;
+    } else {
+      return <XCircle className="h-5 w-5 text-red-600" />;
     }
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 p-4">
+    <div className="min-h-screen bg-gray-50 p-6">
       <div className="max-w-7xl mx-auto">
-        <header className="mb-4">
-          <div className="flex items-center justify-between">
-            <h1 className="text-xl font-bold text-gray-900">Kasir</h1>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleOpenCashDrawer}
-                disabled={isOpening}
-              >
-                {isOpening ? 'Opening...' : 'Open Drawer'}
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setShowCashDrawerSettings(!showCashDrawerSettings)}
-              >
-                <Settings className="w-4 h-4 mr-1" />
-                Settings
-              </Button>
-            </div>
+        <div className="flex items-center justify-between mb-6">
+          <h1 className="text-3xl font-bold text-gray-800">Cashier Terminal</h1>
+          <div className="flex items-center gap-2">
+            <Badge variant="secondary">
+              <Settings className="h-3 w-3 mr-1" />
+              Hardware settings available in Settings page
+            </Badge>
           </div>
-        </header>
-
-        {/* Cash Drawer Settings */}
-        {showCashDrawerSettings && (
-          <div className="mb-4">
-            <CashDrawerSettings
-              onSettingsChange={setCashDrawerSettings}
-            />
-          </div>
-        )}
-
-        {/* Cash Drawer Error */}
-        {cashDrawerError && (
-          <Alert className="mb-4 border-red-200 bg-red-50">
-            <AlertCircle className="w-4 h-4 text-red-600" />
-            <AlertDescription className="text-red-800">
-              Cash Drawer Error: {cashDrawerError}
-            </AlertDescription>
-          </Alert>
-        )}
-
-        {/* Total - Full Width */}
-        <Card className="mb-4 bg-blue-50 border-blue-200">
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center justify-end gap-4">
-              <div className="flex items-baseline gap-3">
-                <p className="text-lg font-medium">Total:</p>
-                <p className="text-2xl font-bold text-blue-600">
-                  {formatCurrency(calculateTotal())}
-                </p>
-                {cart.some(item => item.manualTotal !== undefined) && (
-                  <span className="text-xs bg-orange-100 text-orange-700 px-2 py-1 rounded">
-                    Manual Total
-                  </span>
-                )}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
+        </div>
+        
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Left Side - Product Search */}
-          <div className="space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-sm">
-                  <Search className="w-4 h-4" />
-                  Cari Produk
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <Input
-                  type="text"
-                  placeholder="Ketik nama atau kode produk..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full text-sm"
-                  autoFocus
-                />
-              </CardContent>
-            </Card>
-
-            {/* Product List */}
-            {searchTerm && (
-              <Card className="max-h-[500px] overflow-y-auto">
-                <CardHeader>
-                  <CardTitle className="text-sm">Hasil Pencarian</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  {isLoading ? (
-                    <p className="text-gray-500 text-sm">Memuat produk...</p>
-                  ) : filteredProducts.length === 0 ? (
-                    <p className="text-gray-500 text-sm">Produk tidak ditemukan</p>
-                  ) : (
-                    filteredProducts.map((product) => {
-                      const hasPrice = product.hargaJual && product.hargaJual > 0;
-                      const isPriceLocked = product.kunci_harga === true;
-                      
-                      return (
-                        <div
-                          key={product.kode}
-                          className="flex items-center justify-between p-3 bg-gray-50 rounded-lg hover:bg-gray-100 cursor-pointer"
-                          onClick={() => handleAddToCart(product)}
-                        >
-                          <div className="flex-1">
-                            <p className="font-medium text-sm">{product.nama}</p>
-                            <p className="text-xs text-gray-500">Kode: {product.kode}</p>
-                          </div>
-                          <div className="text-right">
-                            {hasPrice ? (
-                              <div>
-                                <p className="font-bold text-blue-600 text-sm">
-                                  {formatCurrency(product.hargaJual)}
-                                </p>
-                                {isPriceLocked && (
-                                  <p className="text-xs text-green-600">🔒 Terkunci</p>
-                                )}
-                              </div>
-                            ) : (
-                              <p className="font-medium text-orange-600 text-xs">
-                                Harga belum diset
-                              </p>
-                            )}
-                          </div>
+          {/* Receipt Display */}
+          <Card className="h-fit">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Receipt className="h-5 w-5" />
+                Transaction
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="bg-white border rounded-lg p-4 min-h-[400px]">
+                <div className="text-right text-3xl font-mono font-bold mb-4 bg-black text-green-400 p-3 rounded">
+                  ${display}
+                </div>
+                
+                {/* Transaction Result Alert */}
+                {transactionResult && (
+                  <Alert className={`mb-4 ${transactionResult.success ? 'border-green-200 bg-green-50' : 'border-red-200 bg-red-50'}`}>
+                    {getTransactionStatusIcon()}
+                    <AlertDescription>
+                      {transactionResult.success ? (
+                        <div>
+                          <p className="font-semibold text-green-800">Transaction Successful!</p>
+                          <p className="text-sm text-green-700">
+                            ID: {transactionResult.transactionId}
+                            {transactionResult.printed && ' • Receipt Printed'}
+                            {transactionResult.drawerOpened && ' • Drawer Opened'}
+                            {transactionResult.displayUpdated && ' • Display Updated'}
+                          </p>
                         </div>
-                      );
-                    })
-                  )}
-                </CardContent>
-              </Card>
-            )}
-          </div>
-
-          {/* Right Side - Cart & Payment */}
-          <div className="space-y-4">
-            {/* Cart */}
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between">
-                <CardTitle className="flex items-center gap-2 text-sm">
-                  <ShoppingCart className="w-4 h-4" />
-                  Keranjang ({cart.length})
-                </CardTitle>
-                {cart.length > 0 && (
-                  <div className="flex items-center gap-2">
-                    {cart.some(item => item.manualTotal !== undefined) ? (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="text-xs"
-                        onClick={handleClearAllManual}
-                      >
-                        Reset Manual
-                      </Button>
-                    ) : (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="text-xs"
-                        onClick={handleSetAllManual}
-                      >
-                        Set Manual All
-                      </Button>
-                    )}
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="text-xs"
-                      onClick={handleClearCart}
-                    >
-                      <Trash2 className="w-3 h-3 mr-1" />
-                      Kosongkan
-                    </Button>
-                  </div>
+                      ) : (
+                        <div>
+                          <p className="font-semibold text-red-800">Transaction Failed</p>
+                          <p className="text-sm text-red-700">{transactionResult.error}</p>
+                        </div>
+                      )}
+                    </AlertDescription>
+                  </Alert>
                 )}
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-3 h-[300px] overflow-y-auto">
-                  {cart.length === 0 ? (
-                    <p className="text-center text-gray-500 py-8 text-sm">
-                      Keranjang kosong
-                    </p>
-                  ) : (
-                    cart.map((item) => (
-                      <div
-                        key={item.kode}
-                        className={`flex items-center gap-3 p-2 rounded-lg ${
-                          item.isPriceEditable && (!item.hargaJual || item.hargaJual <= 0)
-                            ? 'bg-yellow-50 border border-yellow-300'
-                            : 'bg-gray-50'
-                        }`}
-                      >
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2">
-                            <p className="font-medium text-sm">{item.nama}</p>
-                            {!item.isPriceEditable && item.hargaJual > 0 && (
-                              <span className="text-xs text-green-600 bg-green-50 px-2 py-0.5 rounded">
-                                🔒 Terkunci
-                              </span>
-                            )}
-                          </div>
-                          {item.isPriceEditable ? (
-                            <div className="flex items-center gap-2 mt-1">
-                              <span className="text-xs text-gray-500">Harga:</span>
-                              <Input
-                                type="number"
-                                value={item.hargaJual || ''}
-                                onChange={(e) => handleUpdatePrice(item.kode, parseInt(e.target.value) || 0)}
-                                className="w-28 h-6 text-xs"
-                                placeholder="Masukkan harga"
-                                min="0"
-                              />
-                              <span className="text-xs text-gray-500">x {item.qty}</span>
-                            </div>
-                          ) : (
-                            <p className="text-xs text-gray-500">
-                              {formatCurrency(item.hargaJual)} x {item.qty}
-                            </p>
-                          )}
-                        </div>
-                        
-                        <div className="flex items-center gap-2">
+                
+                {/* Items List */}
+                <div className="space-y-2 mb-4">
+                  {items.map((item) => (
+                    <div key={item.id} className="flex justify-between items-center text-sm p-2 border rounded">
+                      <div className="flex-1">
+                        <span className="font-medium">{item.name}</span>
+                        <div className="flex items-center gap-2 mt-1">
                           <Button
+                            size="sm"
                             variant="outline"
-                            size="icon"
-                            className="h-8 w-8"
-                            onClick={() => handleUpdateQuantity(item.kode, item.qty - 1)}
+                            onClick={() => handleQuantityChange(item.id, item.qty - 1)}
+                            className="h-6 w-6 p-0"
                           >
-                            <Minus className="w-3 h-3" />
+                            -
                           </Button>
-                          
-                          <Input
-                            type="number"
-                            value={item.qty}
-                            onChange={(e) => handleUpdateQuantity(item.kode, parseInt(e.target.value) || 0)}
-                            className="w-12 h-8 text-center text-sm"
-                            min="1"
-                          />
-                          
+                          <span className="w-8 text-center">{item.qty}</span>
                           <Button
+                            size="sm"
                             variant="outline"
-                            size="icon"
-                            className="h-8 w-8"
-                            onClick={() => handleUpdateQuantity(item.kode, item.qty + 1)}
+                            onClick={() => handleQuantityChange(item.id, item.qty + 1)}
+                            className="h-6 w-6 p-0"
                           >
-                            <Plus className="w-3 h-3" />
+                            +
                           </Button>
+                          <span className="text-gray-600">x ${item.price.toFixed(2)}</span>
                         </div>
-
-                        <div className="min-w-[120px] text-right">
-                          {item.manualTotal !== undefined ? (
-                            <div className="space-y-1">
-                              <div className="flex items-center gap-1">
-                                <Input
-                                  type="number"
-                                  value={item.manualTotal || ''}
-                                  onChange={(e) => handleUpdateManualTotal(item.kode, parseInt(e.target.value) || 0)}
-                                  className="w-20 h-6 text-xs text-right"
-                                  placeholder="Total"
-                                  min="0"
-                                />
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-6 w-6 p-0"
-                                  onClick={() => handleClearManualTotal(item.kode)}
-                                  title="Reset ke kalkulasi otomatis"
-                                >
-                                  <span className="text-xs">↺</span>
-                                </Button>
-                              </div>
-                              <p className="text-xs text-gray-500">
-                                Auto: {formatCurrency(item.hargaJual * item.qty)}
-                              </p>
-                            </div>
-                          ) : (
-                            <div className="space-y-1">
-                              <p className="font-bold text-sm">
-                                {formatCurrency(item.hargaJual * item.qty)}
-                              </p>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-6 text-xs px-2"
-                                onClick={() => handleUpdateManualTotal(item.kode, item.hargaJual * item.qty)}
-                                title="Set manual total"
-                              >
-                                Set Manual
-                              </Button>
-                            </div>
-                          )}
-                        </div>
-
+                      </div>
+                      <div className="text-right">
+                        <span className="font-semibold">${(item.price * item.qty).toFixed(2)}</span>
                         <Button
-                          variant="destructive"
-                          size="icon"
-                          className="h-8 w-8"
-                          onClick={() => handleRemoveFromCart(item.kode)}
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleRemoveItem(item.id)}
+                          className="ml-2 text-red-600"
                         >
-                          <Trash2 className="w-3 h-3" />
+                          <XCircle className="h-3 w-3" />
                         </Button>
                       </div>
-                    ))
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Payment Section - placed under Cart */}
-            <Card>
-              <CardContent className="pt-4">
-                <div className="flex flex-col gap-3">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
-                    <div>
-                      <p className="text-sm font-medium mb-1">Metode Pembayaran</p>
-                      <Select value={paymentMethod} onValueChange={setPaymentMethod}>
-                        <SelectTrigger className="w-full h-10 text-sm">
-                          <SelectValue placeholder="Metode Pembayaran" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="cash">Tunai (Cash)</SelectItem>
-                          <SelectItem value="debit">Kartu Debit</SelectItem>
-                          <SelectItem value="credit">Kartu Kredit</SelectItem>
-                          <SelectItem value="transfer">Transfer Bank</SelectItem>
-                          <SelectItem value="qris">QRIS</SelectItem>
-                          <SelectItem value="ewallet">E-Wallet</SelectItem>
-                        </SelectContent>
-                      </Select>
                     </div>
+                  ))}
+                </div>
 
-                    {paymentMethod === 'cash' && (
-                      <div>
-                        <p className="text-sm font-medium mb-1">Uang Diterima</p>
-                        <Input
-                          type="number"
-                          placeholder="0"
-                          value={cashReceived}
-                          onChange={(e) => setCashReceived(e.target.value)}
-                          className="h-10 text-sm"
-                          min="0"
-                        />
+                {items.length > 0 && (
+                  <>
+                    <Separator className="my-3" />
+                    <div className="space-y-2">
+                      <div className="flex justify-between">
+                        <span>Subtotal:</span>
+                        <span>${items.reduce((sum, item) => sum + (item.price * item.qty), 0).toFixed(2)}</span>
                       </div>
-                    )}
-                  </div>
-
-                  {paymentMethod === 'cash' && cashReceived && (
-                    <div className="text-sm">
-                      {(() => {
-                        const total = calculateTotal();
-                        const received = parseFloat(cashReceived || '0');
-                        const change = received - total;
-                        return (
-                          <div className={change < 0 ? 'text-red-600' : 'text-green-600'}>
-                            {change < 0 ? (
-                              <>Kurang: {formatCurrency(Math.abs(change))}</>
-                            ) : (
-                              <>Kembalian: {formatCurrency(change)}</>
-                            )}
-                          </div>
-                        );
-                      })()}
+                      <div className="flex justify-between">
+                        <span>Tax (11%):</span>
+                        <span>${(items.reduce((sum, item) => sum + (item.price * item.qty), 0) * 0.11).toFixed(2)}</span>
+                      </div>
+                      <div className="flex justify-between font-bold text-lg">
+                        <span>Total:</span>
+                        <span>${calculateTotal().toFixed(2)}</span>
+                      </div>
                     </div>
-                  )}
 
-                  <div className="flex justify-end">
-                    <Button
-                      onClick={handleCompleteTransaction}
-                      className="h-10 px-6 text-sm"
-                      size="default"
-                      disabled={cart.length === 0 || !paymentMethod}
-                    >
-                      Selesaikan Transaksi
-                    </Button>
-                  </div>
+                    {/* Payment Section */}
+                    <Separator className="my-4" />
+                    <div className="space-y-3">
+                      <div>
+                        <Label>Payment Method</Label>
+                        <div className="flex gap-2 mt-2">
+                          {(['cash', 'card', 'transfer'] as const).map((method) => (
+                            <Button
+                              key={method}
+                              variant={paymentMethod === method ? "default" : "outline"}
+                              size="sm"
+                              onClick={() => setPaymentMethod(method)}
+                              className="gap-2"
+                            >
+                              {getPaymentMethodIcon(method)}
+                              {method.charAt(0).toUpperCase() + method.slice(1)}
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {paymentMethod === 'cash' && (
+                        <div>
+                          <Label>Cash Received</Label>
+                          <Input
+                            type="number"
+                            value={cashReceived}
+                            onChange={(e) => setCashReceived(e.target.value)}
+                            placeholder="0.00"
+                            className="mt-1"
+                          />
+                          {cashReceived && (
+                            <div className="mt-2 text-sm">
+                              <span>Change: ${(parseFloat(cashReceived) - calculateTotal()).toFixed(2)}</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <Button 
+                        onClick={handleCompleteTransaction}
+                        className="w-full bg-green-600 hover:bg-green-700"
+                        disabled={items.length === 0 || isProcessing}
+                      >
+                        {isProcessing ? (
+                          <>
+                            <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                            Processing...
+                          </>
+                        ) : (
+                          'Complete Transaction'
+                        )}
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Cash Register Keypad */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Calculator className="h-5 w-5" />
+                Register Keypad
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="grid gap-3">
+                {/* Product Quick Keys */}
+                <div className="grid grid-cols-4 gap-2 mb-4">
+                  <Button
+                    onClick={() => handleAddItem('Banner Print', 25.00)}
+                    className="h-12 bg-blue-600 hover:bg-blue-700 text-white"
+                  >
+                    Banner<br />$25.00
+                  </Button>
+                  <Button
+                    onClick={() => handleAddItem('Business Cards', 15.00)}
+                    className="h-12 bg-blue-600 hover:bg-blue-700 text-white"
+                  >
+                    Cards<br />$15.00
+                  </Button>
+                  <Button
+                    onClick={() => handleAddItem('Vinyl Sticker', 8.00)}
+                    className="h-12 bg-blue-600 hover:bg-blue-700 text-white"
+                  >
+                    Vinyl<br />$8.00
+                  </Button>
+                  <Button
+                    onClick={() => handleAddItem('Laminating', 5.00)}
+                    className="h-12 bg-blue-600 hover:bg-blue-700 text-white"
+                  >
+                    Laminate<br />$5.00
+                  </Button>
                 </div>
-              </CardContent>
-            </Card>
-          </div>
+
+                {/* Number Pad */}
+                <div className="grid grid-cols-3 gap-2 mb-4">
+                  {[7, 8, 9, 4, 5, 6, 1, 2, 3].map((num) => (
+                    <Button
+                      key={num}
+                      onClick={() => handleNumberInput(num.toString())}
+                      className="h-12 bg-gray-200 hover:bg-gray-300 text-black font-bold text-lg"
+                    >
+                      {num}
+                    </Button>
+                  ))}
+                  <Button
+                    onClick={handleClear}
+                    className="h-12 bg-red-500 hover:bg-red-600 text-white font-bold"
+                  >
+                    CLEAR
+                  </Button>
+                  <Button
+                    onClick={() => handleNumberInput('0')}
+                    className="h-12 bg-gray-200 hover:bg-gray-300 text-black font-bold text-lg"
+                  >
+                    0
+                  </Button>
+                  <Button
+                    onClick={() => handleNumberInput('00')}
+                    className="h-12 bg-gray-200 hover:bg-gray-300 text-black font-bold text-lg"
+                  >
+                    00
+                  </Button>
+                </div>
+
+                {/* Function Keys */}
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    onClick={handleSubtotal}
+                    className="h-12 bg-yellow-500 hover:bg-yellow-600 text-white font-bold"
+                  >
+                    SUBTOTAL
+                  </Button>
+                  <Button
+                    onClick={handleTotal}
+                    className="h-12 bg-orange-500 hover:bg-orange-600 text-white font-bold"
+                  >
+                    TOTAL
+                  </Button>
+                  <Button
+                    onClick={handlePayment}
+                    className="h-12 bg-green-600 hover:bg-green-700 text-white font-bold"
+                  >
+                    PAYMENT
+                  </Button>
+                  <Button
+                    onClick={handleCompleteTransaction}
+                    className="h-12 bg-purple-600 hover:bg-purple-700 text-white font-bold"
+                    disabled={isProcessing}
+                  >
+                    {isProcessing ? 'PROCESSING' : 'COMPLETE'}
+                  </Button>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
         </div>
       </div>
     </div>
