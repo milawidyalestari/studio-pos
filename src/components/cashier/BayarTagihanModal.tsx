@@ -17,18 +17,30 @@ import { useProducts } from '@/hooks/useProducts';
 import { getNotaSettings } from '@/utils/notaSettings';
 import { databaseService } from '@/services/databaseService';
 
+// Kolom NUMERIC dari PostgreSQL datang sebagai teks (mis. "2000000.00"). Tanpa konversi, '+' menggabungkan
+// teks ("2000000.00" + "0.00") sehingga sisa tagihan jadi NaN / nominal tersimpan salah.
+const toAmount = (value: unknown) => Number(value) || 0;
+const getOrderTotal = (order: { total_amount?: unknown }) => toAmount(order?.total_amount);
+
+// Default stabil: '= []' di destructuring membuat array baru tiap render selama data dimuat,
+// sehingga efek yang bergantung pada paymentTypes berjalan terus-menerus
+const EMPTY_PAYMENT_TYPES: { id: string; type?: string }[] = [];
+
 interface BayarTagihanModalProps {
     isOpen: boolean;
     onClose: () => void;
     onPaymentComplete: (orderData: any, cashReceived: number) => void;
     activeShiftId: string;
+    // Jika diisi, order dengan nomor ini langsung dicari & dipilih saat modal dibuka (mis. dari halaman Advertising)
+    initialSearchQuery?: string;
 }
 
 export const BayarTagihanModal: React.FC<BayarTagihanModalProps> = ({
     isOpen,
     onClose,
     onPaymentComplete,
-    activeShiftId
+    activeShiftId,
+    initialSearchQuery
 }) => {
     const [searchQuery, setSearchQuery] = useState('');
     const [isSearching, setIsSearching] = useState(false);
@@ -49,7 +61,7 @@ export const BayarTagihanModal: React.FC<BayarTagihanModalProps> = ({
 
     const { orders, updateOrder, refetch, isFetching } = useOrders({ enableAutoRefresh: false });
     const { data: products = [] } = useProducts();
-    const { data: paymentTypes = [], isLoading: isLoadingPaymentTypes } = usePaymentTypes();
+    const { data: paymentTypes = EMPTY_PAYMENT_TYPES as NonNullable<ReturnType<typeof usePaymentTypes>['data']>, isLoading: isLoadingPaymentTypes } = usePaymentTypes();
     const { toast } = useToast();
 
     // Reset state when modal opens
@@ -79,10 +91,11 @@ export const BayarTagihanModal: React.FC<BayarTagihanModalProps> = ({
         }
     }, [isOpen, paymentTypes]);
 
-    const handleSearch = async (e?: React.FormEvent) => {
+    const handleSearch = async (e?: React.FormEvent, queryOverride?: string) => {
         if (e) e.preventDefault();
+        const searchText = queryOverride ?? searchQuery;
 
-        if (!searchQuery.trim()) {
+        if (!searchText.trim()) {
             toast({
                 title: "Pencarian Kosong",
                 description: "Masukkan nomor order atau nama pelanggan",
@@ -108,7 +121,7 @@ export const BayarTagihanModal: React.FC<BayarTagihanModalProps> = ({
             }
 
             // Look for orders matching the query (exact match for order number or partial match for customer name)
-            const query = searchQuery.toLowerCase().trim();
+            const query = searchText.toLowerCase().trim();
             const matches = latestOrders.filter(order => {
                 const anyOrder = order as any;
                 // Skip finished (taken) or canceled orders
@@ -147,13 +160,23 @@ export const BayarTagihanModal: React.FC<BayarTagihanModalProps> = ({
         }
     };
 
+    // Buka langsung ke order tertentu. Ikut jalan ulang setelah metode bayar selesai dimuat, karena
+    // efek reset di atas (yang mengosongkan pilihan) juga jalan ulang saat paymentTypes berubah.
+    useEffect(() => {
+        if (isOpen && initialSearchQuery) {
+            setSearchQuery(initialSearchQuery);
+            handleSearch(undefined, initialSearchQuery);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isOpen, initialSearchQuery, paymentTypes.length]);
+
     const handleSelectOrder = (order: any) => {
         setFoundOrder(order);
         setSearchResults([]);
 
         // Default payment amount to remaining balance if it's not fully paid
-        const total = order.total_amount || 0;
-        const paid = (order.down_payment || 0) + (order.pelunasan || 0);
+        const total = getOrderTotal(order);
+        const paid = toAmount(order.down_payment) + toAmount(order.pelunasan);
         const remaining = total - paid;
 
         if (remaining > 0) {
@@ -177,8 +200,8 @@ export const BayarTagihanModal: React.FC<BayarTagihanModalProps> = ({
         }
 
         try {
-            const totalAmount = order.total_amount || 0;
-            const currentPaid = (order.down_payment || 0) + (order.pelunasan || 0);
+            const totalAmount = getOrderTotal(order);
+            const currentPaid = toAmount(order.down_payment) + toAmount(order.pelunasan);
             const remainingBalance = totalAmount - currentPaid;
             const actualStoredPayment = Math.min(amountToPay, remainingBalance);
             const changeAmount = amountToPay > remainingBalance ? amountToPay - remainingBalance : 0;
@@ -186,7 +209,7 @@ export const BayarTagihanModal: React.FC<BayarTagihanModalProps> = ({
             // Jika belum ada pembayaran sama sekali (DP = 0) DAN dibayar lunas penuh → masuk pelunasan
             // Jika belum ada pembayaran sama sekali DAN hanya bayar sebagian → masuk uang muka (DP)
             // Jika sudah ada DP sebelumnya → sisanya masuk pelunasan
-            const hasNoPreviousPayment = (!order.down_payment || order.down_payment === 0) && (!order.pelunasan || order.pelunasan === 0);
+            const hasNoPreviousPayment = toAmount(order.down_payment) === 0 && toAmount(order.pelunasan) === 0;
             const isFullPayment = (currentPaid + actualStoredPayment) >= totalAmount;
             const isFirstTimePartial = hasNoPreviousPayment && !isFullPayment;
 
@@ -197,12 +220,12 @@ export const BayarTagihanModal: React.FC<BayarTagihanModalProps> = ({
             };
 
             if (isFirstTimePartial) {
-                updateData.down_payment = (order.down_payment || 0) + actualStoredPayment;
+                updateData.down_payment = toAmount(order.down_payment) + actualStoredPayment;
                 updateData.dp_payment_type = paymentType || null;
                 updateData.dp_payment_date = now;
                 updateData.dp_shift_id = activeShiftId;
             } else {
-                updateData.pelunasan = (order.pelunasan || 0) + actualStoredPayment;
+                updateData.pelunasan = toAmount(order.pelunasan) + actualStoredPayment;
                 updateData.payment_type = paymentType || null;
                 updateData.pelunasan_payment_date = now;
                 updateData.pelunasan_shift_id = activeShiftId;
@@ -394,8 +417,8 @@ export const BayarTagihanModal: React.FC<BayarTagihanModalProps> = ({
                                 <h4 className="font-semibold text-gray-700">Pilih Orderan ({searchResults.length} hasil ditemukan):</h4>
                                 <div className="grid gap-2 max-h-[300px] overflow-y-auto pr-1">
                                     {searchResults.map((order) => {
-                                        const total = order.total_amount || 0;
-                                        const paid = (order.down_payment || 0) + (order.pelunasan || 0);
+                                        const total = getOrderTotal(order);
+                                        const paid = toAmount(order.down_payment) + toAmount(order.pelunasan);
                                         const remaining = total - paid;
                                         const isPaidOff = remaining <= 0;
 
@@ -442,25 +465,25 @@ export const BayarTagihanModal: React.FC<BayarTagihanModalProps> = ({
                                 <div className="p-4 space-y-3">
                                     <div className="flex justify-between text-sm">
                                         <span className="text-gray-500">Total Biaya:</span>
-                                        <span className="font-medium text-gray-900">{formatCurrency((foundOrder as any).total_amount || 0)}</span>
+                                        <span className="font-medium text-gray-900">{formatCurrency(getOrderTotal(foundOrder))}</span>
                                     </div>
 
                                     <div className="flex justify-between text-sm">
                                         <span className="text-gray-500">Sudah Dibayar:</span>
                                         <span className="font-medium text-green-600">
-                                            {formatCurrency(((foundOrder as any).down_payment || 0) + ((foundOrder as any).pelunasan || 0))}
+                                            {formatCurrency(toAmount(foundOrder.down_payment) + toAmount(foundOrder.pelunasan))}
                                         </span>
                                     </div>
 
                                     <div className="border-t pt-2 mt-2 flex justify-between font-bold text-lg">
                                         <span className="text-gray-800">Sisa Tagihan:</span>
                                         <span className="text-red-600">
-                                            {formatCurrency(((foundOrder as any).total_amount || 0) - (((foundOrder as any).down_payment || 0) + ((foundOrder as any).pelunasan || 0)))}
+                                            {formatCurrency(getOrderTotal(foundOrder) - (toAmount(foundOrder.down_payment) + toAmount(foundOrder.pelunasan)))}
                                         </span>
                                     </div>
                                 </div>
 
-                                {(((foundOrder as any).total_amount || 0) - (((foundOrder as any).down_payment || 0) + ((foundOrder as any).pelunasan || 0))) > 0 ? (
+                                {(getOrderTotal(foundOrder) - (toAmount(foundOrder.down_payment) + toAmount(foundOrder.pelunasan))) > 0 ? (
                                     <div className="p-4 bg-gray-50 border-t">
                                         <label className="block text-sm font-bold text-blue-900 mb-2">
                                             Uang Tunai Diterima (Rp)
@@ -484,8 +507,8 @@ export const BayarTagihanModal: React.FC<BayarTagihanModalProps> = ({
 
                                         {/* Preset Buttons Grid */}
                                         {(() => {
-                                            const totalAmount = (foundOrder as any).total_amount || 0;
-                                            const currentPaid = ((foundOrder as any).down_payment || 0) + ((foundOrder as any).pelunasan || 0);
+                                            const totalAmount = getOrderTotal(foundOrder);
+                                            const currentPaid = toAmount(foundOrder.down_payment) + toAmount(foundOrder.pelunasan);
                                             const remainingBalance = totalAmount - currentPaid;
 
                                             const presetAmounts = [2000, 5000, 10000, 15000, 20000, 50000, 100000];
@@ -566,11 +589,11 @@ export const BayarTagihanModal: React.FC<BayarTagihanModalProps> = ({
                                             </SelectContent>
                                         </Select>
 
-                                        {parseCurrencyInput(paymentAmount) > (((foundOrder as any).total_amount || 0) - (((foundOrder as any).down_payment || 0) + ((foundOrder as any).pelunasan || 0))) && (
+                                        {parseCurrencyInput(paymentAmount) > (getOrderTotal(foundOrder) - (toAmount(foundOrder.down_payment) + toAmount(foundOrder.pelunasan))) && (
                                             <div className="mt-4 p-3 bg-green-50 rounded-lg border-2 border-green-200 text-center animate-in fade-in zoom-in-95">
                                                 <p className="text-xs font-bold text-green-600 uppercase tracking-wider">Kembalian</p>
                                                 <p className="text-3xl font-black text-green-700">
-                                                    {formatCurrency(parseCurrencyInput(paymentAmount) - (((foundOrder as any).total_amount || 0) - (((foundOrder as any).down_payment || 0) + ((foundOrder as any).pelunasan || 0))))}
+                                                    {formatCurrency(parseCurrencyInput(paymentAmount) - (getOrderTotal(foundOrder) - (toAmount(foundOrder.down_payment) + toAmount(foundOrder.pelunasan))))}
                                                 </p>
                                             </div>
                                         )}

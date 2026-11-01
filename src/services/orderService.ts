@@ -374,6 +374,22 @@ export const commitOrderNumber = (orderNumber: string): void => {
   syncFallbackCounter(orderNumber);
 };
 
+// Nomor order divisi Advertising: ADV-0001, ADV-0002, ... (terpisah dari nomor ORD order biasa)
+export const ADV_ORDER_PREFIX = 'ADV-';
+
+export const generateAdvOrderNumber = async (): Promise<string> => {
+  await databaseService.initialize();
+  const orders = await databaseService.query<{ order_number?: string }>('orders');
+  let maxValue = 0;
+  for (const order of orders || []) {
+    const match = typeof order?.order_number === 'string' ? order.order_number.match(/^ADV-(\d+)$/) : null;
+    if (match) {
+      maxValue = Math.max(maxValue, parseInt(match[1], 10));
+    }
+  }
+  return `${ADV_ORDER_PREFIX}${String(maxValue + 1).padStart(4, '0')}`;
+};
+
 const generateOrderNumberLocal = async (): Promise<string> => {
   try {
     await databaseService.initialize();

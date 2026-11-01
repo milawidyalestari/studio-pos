@@ -106,6 +106,42 @@ class CashierTransactionElectronService {
     }
   }
 
+  /**
+   * Transaksi DP yang masih punya sisa tagihan (belum dilunasi), terbaru dulu
+   */
+  async getOutstandingDpTransactions(): Promise<CashierTransaction[]> {
+    try {
+      const db = this.getElectronAPI();
+      if (!db) {
+        console.error('Electron API not available');
+        return [];
+      }
+
+      const results = (await db.query('cashier_transaction', {
+        where: { payment_stage: 'dp' },
+        orderBy: { column: 'created_at', direction: 'desc' }
+      })) as CashierTransaction[];
+
+      return (results || []).filter(tx => Number(tx.sisa_tagihan) > 0);
+    } catch (error) {
+      console.error('Exception fetching outstanding DP transactions:', error);
+      return [];
+    }
+  }
+
+  /**
+   * Baris pelunasan yang sudah tercatat untuk suatu transaksi DP
+   */
+  async getPelunasanForDp(dpTransactionCode: string): Promise<CashierTransaction[]> {
+    const db = this.getElectronAPI();
+    if (!db) throw new Error('Electron API not available');
+
+    const results = await db.query('cashier_transaction', {
+      where: { payment_stage: 'pelunasan', ref_transaction_code: dpTransactionCode }
+    });
+    return (results || []) as CashierTransaction[];
+  }
+
   private toEndOfDay(dateStr: string): string {
     const d = new Date(dateStr);
     d.setHours(23, 59, 59, 999);

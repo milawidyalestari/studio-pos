@@ -68,6 +68,35 @@ const MENU_TREE = [
     ]
   },
   {
+    menu: 'Advertising',
+    label: 'Divisi Advertising',
+    children: [
+      {
+        label: 'Operasi Pesanan',
+        children: [
+          { action: 'view_orders', label: 'Lihat Halaman Advertising' },
+          { action: 'create_order', label: 'Buat Order' },
+          { action: 'edit_order', label: 'Edit Order & Terima Pembayaran' },
+          { action: 'delete_order', label: 'Hapus Order' }
+        ]
+      },
+      {
+        label: 'Pencetakan',
+        children: [
+          { action: 'print_spk', label: 'Cetak SPK' },
+          { action: 'print_nota', label: 'Cetak Nota' }
+        ]
+      },
+      {
+        label: 'Proyek & Biaya',
+        children: [
+          { action: 'change_status', label: 'Pindah Tahap Proyek' },
+          { action: 'view_cost', label: 'Lihat & Isi Rincian Biaya / Margin' }
+        ]
+      }
+    ]
+  },
+  {
     menu: 'Transaction',
     label: 'Manajemen Transaksi',
     children: [

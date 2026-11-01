@@ -263,6 +263,127 @@ const executeTemplateMigrations = async () => {
     }
 };
 
+// DP (uang muka) untuk transaksi kasir. Setiap pembayaran dicatat sebagai baris tersendiri:
+// - baris 'dp'        : sub_total = nominal DP, sisa_tagihan = sisa yang belum dibayar
+// - baris 'pelunasan' : sub_total = nominal pelunasan, ref_transaction_code = kode transaksi DP
+// - baris 'lunas'     : transaksi biasa (default, termasuk semua data lama)
+// Dengan begitu kas per shift & per metode bayar tetap dihitung dari sub_total seperti sebelumnya.
+const executeCashierDpMigration = async () => {
+    if (!dbPool || !dbPool.query) return;
+    try {
+        console.log('📝 Running cashier DP migration...');
+        await dbPool.query(`ALTER TABLE cashier_transaction ADD COLUMN IF NOT EXISTS payment_stage VARCHAR(20) NOT NULL DEFAULT 'lunas'`);
+        await dbPool.query(`ALTER TABLE cashier_transaction ADD COLUMN IF NOT EXISTS total_tagihan BIGINT`);
+        await dbPool.query(`ALTER TABLE cashier_transaction ADD COLUMN IF NOT EXISTS sisa_tagihan BIGINT NOT NULL DEFAULT 0`);
+        await dbPool.query(`ALTER TABLE cashier_transaction ADD COLUMN IF NOT EXISTS ref_transaction_code VARCHAR(50)`);
+        await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_cashier_transaction_payment_stage ON cashier_transaction(payment_stage)`);
+        await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_cashier_transaction_ref_code ON cashier_transaction(ref_transaction_code)`);
+        console.log('✅ Cashier DP migration executed successfully');
+    } catch (error) {
+        console.error('❌ Error executing cashier DP migration:', error);
+    }
+};
+
+// Divisi Advertising: order dengan item & harga manual, kanban sendiri, dan rincian biaya proyek.
+// - orders.divisi            : 'umum' (default, semua order lama) atau 'advertising'
+// - orders.adv_stage         : survei / desain / produksi / pemasangan / selesai (khusus advertising)
+// - orders.lokasi_pemasangan : lokasi pekerjaan
+// - order_items.satuan       : satuan bebas (unit, m2, titik, paket, ...)
+// - order_costs              : rincian biaya internal per proyek (untuk margin)
+const executeAdvertisingMigration = async () => {
+    if (!dbPool || !dbPool.query) return;
+    try {
+        console.log('📝 Running advertising migration...');
+        await dbPool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS divisi VARCHAR(30) NOT NULL DEFAULT 'umum'`);
+        await dbPool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS adv_stage VARCHAR(20)`);
+        await dbPool.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS lokasi_pemasangan TEXT`);
+        await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_orders_divisi ON orders(divisi)`);
+        await dbPool.query(`ALTER TABLE order_items ADD COLUMN IF NOT EXISTS satuan VARCHAR(30)`);
+
+        let uuidFunction = 'gen_random_uuid()';
+        try {
+            const checkFunc = await dbPool.query("SELECT routine_name FROM information_schema.routines WHERE routine_name = 'uuid_generate_v4'");
+            if (checkFunc.rows.length > 0) {
+                uuidFunction = 'uuid_generate_v4()';
+            }
+        } catch (e) {
+            console.warn('Error checking UUID functions, using gen_random_uuid() fallback');
+        }
+
+        await dbPool.query(`
+            CREATE TABLE IF NOT EXISTS order_costs (
+                id UUID PRIMARY KEY DEFAULT ${uuidFunction},
+                order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+                kategori VARCHAR(50) NOT NULL,
+                keterangan TEXT,
+                jumlah NUMERIC(15, 2) NOT NULL DEFAULT 0,
+                created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+            )
+        `);
+        await dbPool.query(`CREATE INDEX IF NOT EXISTS idx_order_costs_order_id ON order_costs(order_id)`);
+        console.log('✅ Advertising migration executed successfully');
+    } catch (error) {
+        console.error('❌ Error executing advertising migration:', error);
+    }
+};
+
+// Tabel pengaturan aplikasi (key/value) yang dipakai bersama semua komputer, mis. pembulatan harga.
+// Struktur sama dengan definisi app_settings di src/lib/001_initial_schema.sql.
+const executeAppSettingsMigration = async () => {
+    if (!dbPool) return;
+    try {
+        console.log('📝 Running app_settings migration...');
+
+        if (dbPool.query) {
+            // PostgreSQL
+            let uuidFunction = 'gen_random_uuid()';
+            try {
+                const checkFunc = await dbPool.query("SELECT routine_name FROM information_schema.routines WHERE routine_name = 'uuid_generate_v4'");
+                if (checkFunc.rows.length > 0) {
+                    uuidFunction = 'uuid_generate_v4()';
+                }
+            } catch (e) {
+                console.warn('Error checking UUID functions, using gen_random_uuid() fallback');
+            }
+
+            await dbPool.query(`
+                CREATE TABLE IF NOT EXISTS app_settings (
+                    id UUID PRIMARY KEY DEFAULT ${uuidFunction},
+                    key VARCHAR(100) UNIQUE NOT NULL,
+                    value TEXT,
+                    type VARCHAR(50) DEFAULT 'string',
+                    description TEXT,
+                    is_public BOOLEAN DEFAULT false,
+                    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                )
+            `);
+        } else {
+            // SQLite
+            await new Promise((resolve, reject) => {
+                dbPool.run(`
+                    CREATE TABLE IF NOT EXISTS app_settings (
+                        id TEXT PRIMARY KEY,
+                        key TEXT UNIQUE NOT NULL,
+                        value TEXT,
+                        type TEXT DEFAULT 'string',
+                        description TEXT,
+                        is_public INTEGER DEFAULT 0,
+                        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                    )
+                `, (err) => {
+                    if (err) reject(err);
+                    else resolve();
+                });
+            });
+        }
+        console.log('✅ app_settings migration executed successfully');
+    } catch (error) {
+        console.error('❌ Error executing app_settings migration:', error);
+    }
+};
+
 const executeRenameStatusMigration = async () => {
     if (!dbPool) return;
     try {
@@ -326,6 +447,9 @@ const initializeDatabase = async () => {
             await createCashierTransactionTable();
             await executeShiftMigrations();
             await executeTemplateMigrations();
+            await executeAppSettingsMigration();
+            await executeCashierDpMigration();
+            await executeAdvertisingMigration();
 
             return { type: 'postgresql', connected: true };
         } catch (pgError) {
@@ -629,6 +753,7 @@ const setupIpcHandlers = () => {
               'unit_price', oi.unit_price,
               'sub_total', oi.sub_total,
               'description', oi.description,
+              'satuan', to_jsonb(oi)->>'satuan',
               'is_paid', COALESCE(oi.is_paid, false),
               'remaining_payment', oi.remaining_payment
             )) FILTER (WHERE oi.id IS NOT NULL) AS order_items,

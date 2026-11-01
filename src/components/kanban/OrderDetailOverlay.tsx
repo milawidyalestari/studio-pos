@@ -68,10 +68,11 @@ export const OrderDetailOverlay: React.FC<OrderDetailOverlayProps> = ({
     const estimasiWaktuDisplay = estimasiWaktu ? estimasiWaktu.substring(0, 5) : (deadline ? format(new Date(deadline), 'HH:mm') : '-');
 
     // Determine payment status
-    const totalAmount = order.total_amount || 0;
-    const paidAmount = (order.down_payment || 0) + (order.pelunasan || 0);
+    // Kolom NUMERIC dari PostgreSQL berupa teks; konversi dulu agar tidak tergabung sebagai string
+    const totalAmount = Number(order.total_amount) || 0;
+    const paidAmount = (Number(order.down_payment) || 0) + (Number(order.pelunasan) || 0);
     const isPaid = paidAmount >= totalAmount && totalAmount > 0;
-    const hasDP = !isPaid && (order.down_payment || 0) > 0;
+    const hasDP = !isPaid && (Number(order.down_payment) || 0) > 0;
     const paymentStatusText = isPaid ? 'Lunas' : (hasDP ? 'DP' : 'Belum Lunas');
 
     return (

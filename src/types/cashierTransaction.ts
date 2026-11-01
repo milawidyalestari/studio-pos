@@ -17,6 +17,9 @@ export interface CashierProduct {
   };
 }
 
+// 'lunas' = dibayar penuh, 'dp' = uang muka (masih ada sisa_tagihan), 'pelunasan' = pembayaran sisa dari transaksi DP
+export type CashierPaymentStage = 'lunas' | 'dp' | 'pelunasan';
+
 export interface CashierTransaction {
   id: string;
   transaction_code: string;
@@ -34,10 +37,16 @@ export interface CashierTransaction {
   created_by?: string;
   account_id?: string;
   shift_id?: string;
+  payment_stage?: CashierPaymentStage;
+  total_tagihan?: number | null; // total keseluruhan tagihan (baris dp & pelunasan)
+  sisa_tagihan?: number; // sisa yang belum dibayar (baris dp)
+  ref_transaction_code?: string | null; // pelunasan -> kode DP; dp -> kode pelunasan setelah lunas
+  customer_name?: string;
 }
 
 export interface CashierTransactionInsert {
   transaction_code?: string; // Optional - backend will generate if not provided
+  customer_name?: string;
   products: CashierProduct[];
   category?: string;
   sub_total: number;
@@ -50,6 +59,10 @@ export interface CashierTransactionInsert {
   created_by?: string;
   account_id?: string;
   shift_id?: string;
+  payment_stage?: CashierPaymentStage;
+  total_tagihan?: number | null;
+  sisa_tagihan?: number;
+  ref_transaction_code?: string | null;
 }
 
 export interface CashierTransactionUpdate {

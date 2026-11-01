@@ -522,12 +522,17 @@ export const CashierNotaPreview: React.FC<PrintPreviewProps> = ({ orderData, ord
   const strukSettings = getStrukSettings();
 
   // Calculate payment amounts
+  // paymentStage: 'lunas' (default), 'dp' (nota DP), 'pelunasan' (nota pelunasan)
+  const paymentStage = orderData?.paymentStage || 'lunas';
   const totalAmount = orderData?.totalAmount || 0;
-  const cashReceived = orderData?.cashReceived || totalAmount;
-  const changeAmount = cashReceived - totalAmount;
+  const amountPaidNow = paymentStage === 'lunas' ? totalAmount : (orderData?.amountPaidNow || 0);
+  const cashReceived = orderData?.cashReceived || amountPaidNow;
+  const changeAmount = cashReceived - amountPaidNow;
+  const remainingAfterPayment = paymentStage === 'dp' ? (orderData?.remaining || 0) : 0;
+  const formatIdr = (value: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR' }).format(Math.round(value || 0));
 
-  // Calculate payment status - for cashier, it's always paid (lunas)
-  const isLunas = true;
+  // Nota DP belum lunas; transaksi biasa & pelunasan sudah lunas
+  const isLunas = paymentStage !== 'dp';
 
   return (
     <div className="space-y-4">
@@ -563,6 +568,12 @@ export const CashierNotaPreview: React.FC<PrintPreviewProps> = ({ orderData, ord
             </div>
           )}
 
+          {paymentStage !== 'lunas' && (
+            <div className="text-center font-bold mb-2">
+              {paymentStage === 'dp' ? 'NOTA DP (UANG MUKA)' : 'NOTA PELUNASAN'}
+            </div>
+          )}
+
           {/* Transaction Details */}
           <div className="space-y-2 mb-4">
             <div className="grid grid-cols-1 gap-2 text-sm">
@@ -570,6 +581,18 @@ export const CashierNotaPreview: React.FC<PrintPreviewProps> = ({ orderData, ord
                 <span className="font-medium">Transaction ID:</span>
                 <span className="ml-2">{orderData?.transactionId || orderData?.orderNumber || 'N/A'}</span>
               </div>
+              {paymentStage === 'pelunasan' && orderData?.pelunasanCode && (
+                <div>
+                  <span className="font-medium">No. Pelunasan:</span>
+                  <span className="ml-2">{orderData.pelunasanCode}</span>
+                </div>
+              )}
+              {orderData?.customerName && (
+                <div>
+                  <span className="font-medium">Pelanggan:</span>
+                  <span className="ml-2">{orderData.customerName}</span>
+                </div>
+              )}
               <div>
                 <span className="font-medium">Tanggal:</span>
                 <span className="ml-2">{new Date().toLocaleDateString('id-ID')}</span>
@@ -655,6 +678,24 @@ export const CashierNotaPreview: React.FC<PrintPreviewProps> = ({ orderData, ord
                 currency: 'IDR'
               }).format(orderData?.totalAmount || 0)}</span>
             </div>
+            {paymentStage === 'dp' && (
+              <div className="flex justify-between text-sm">
+                <span className="font-medium">DP:</span>
+                <span>{formatIdr(amountPaidNow)}</span>
+              </div>
+            )}
+            {paymentStage === 'pelunasan' && (
+              <>
+                <div className="flex justify-between text-sm">
+                  <span className="font-medium">DP{orderData?.dpDate ? ` (${orderData.dpDate})` : ''}:</span>
+                  <span>{formatIdr(orderData?.downPayment || 0)}</span>
+                </div>
+                <div className="flex justify-between text-sm">
+                  <span className="font-medium">Pelunasan:</span>
+                  <span>{formatIdr(amountPaidNow)}</span>
+                </div>
+              </>
+            )}
             <div className="flex justify-between text-sm">
               <span className="font-medium">Bayar:</span>
               <span>{new Intl.NumberFormat('id-ID', {
@@ -671,14 +712,28 @@ export const CashierNotaPreview: React.FC<PrintPreviewProps> = ({ orderData, ord
                 }).format(changeAmount)}
               </span>
             </div>
+            {paymentStage !== 'lunas' && (
+              <div className="flex justify-between text-sm font-bold">
+                <span>Sisa Tagihan:</span>
+                <span>{remainingAfterPayment > 0 ? formatIdr(remainingAfterPayment) : 'Lunas'}</span>
+              </div>
+            )}
           </div>
 
           <Separator className="my-4" />
 
           {/* Additional Information */}
           <div className="space-y-2">
+            {paymentStage === 'pelunasan' && orderData?.dpPaymentMethod && (
+              <div className="flex justify-between text-sm">
+                <span className="font-medium">Pembayaran DP:</span>
+                <span>{orderData.dpPaymentMethod}</span>
+              </div>
+            )}
             <div className="flex justify-between text-sm">
-              <span className="font-medium">Metode Pembayaran:</span>
+              <span className="font-medium">
+                {paymentStage === 'dp' ? 'Pembayaran DP:' : paymentStage === 'pelunasan' ? 'Pembayaran Pelunasan:' : 'Metode Pembayaran:'}
+              </span>
               <span>{(() => {
                 console.log('🔍 CashierNotaPreview Payment Debug:', {
                   paymentMethod: orderData?.paymentMethod,

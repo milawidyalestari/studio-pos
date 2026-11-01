@@ -19,6 +19,7 @@ import { useShift } from "@/hooks/useShift";
 import { OpenShiftModal } from "@/components/cashier/OpenShiftModal";
 import { CloseShiftModal } from "@/components/cashier/CloseShiftModal";
 import { BayarTagihanModal } from "@/components/cashier/BayarTagihanModal";
+import { PelunasanDpModal, PelunasanDpResult } from "@/components/cashier/PelunasanDpModal";
 import { HoldTransactionPanel, HeldTransaction, loadHeldTransactions, saveHeldTransactions } from "@/components/cashier/HoldTransactionPanel";
 import {
   Select,
@@ -75,6 +76,9 @@ const Cashier = () => {
   const [discountType, setDiscountType] = useState<'percent' | 'nominal'>('percent');
   const [discountValue, setDiscountValue] = useState<string>('0');
   const [includePPN, setIncludePPN] = useState<boolean>(false);
+  // Jenis pembayaran saat checkout: lunas penuh atau DP (uang muka)
+  const [paymentStage, setPaymentStage] = useState<'lunas' | 'dp'>('lunas');
+  const [dpAmount, setDpAmount] = useState<string>('');
   const PPN_RATE = 0.11; // 11%
 
   // Error notification state
@@ -106,6 +110,8 @@ const Cashier = () => {
 
   // Bayar Tagihan state
   const [isBayarTagihanOpen, setIsBayarTagihanOpen] = useState(false);
+  // Pelunasan DP transaksi kasir
+  const [isPelunasanDpOpen, setIsPelunasanDpOpen] = useState(false);
 
   // Hold Transaction state
   const [heldTransactions, setHeldTransactions] = useState<HeldTransaction[]>(() => loadHeldTransactions());
@@ -242,6 +248,11 @@ const Cashier = () => {
     const discount = calculateDiscount();
     const afterDiscount = subtotal - discount;
     return afterDiscount * PPN_RATE;
+  };
+
+  // Nominal yang dibayar sekarang: nominal DP saat mode DP, total penuh saat lunas
+  const calculateAmountDue = () => {
+    return paymentStage === 'dp' ? parseCurrencyInput(dpAmount || '0') : calculateTotal();
   };
 
   // Calculate total (subtotal - discount + PPN)
@@ -494,13 +505,30 @@ const Cashier = () => {
       return;
     }
 
+    const isDp = paymentStage === 'dp';
+    const amountDue = calculateAmountDue();
+    if (isDp) {
+      if (!customerName.trim()) {
+        showErrorNotification('Nama customer wajib diisi untuk transaksi DP agar bisa dicari saat pelunasan.');
+        return;
+      }
+      if (!(amountDue > 0)) {
+        showErrorNotification('Masukkan nominal DP.');
+        return;
+      }
+      if (amountDue >= Math.round(calculateTotal())) {
+        showErrorNotification('Nominal DP harus kurang dari total. Untuk pembayaran penuh, pilih Lunas.');
+        return;
+      }
+    }
+
     // Find selected payment type
     const selectedPaymentType = activePaymentTypes.find((pt: any) => pt.id === paymentMethod);
     const isTunai = selectedPaymentType?.type === 'Tunai';
 
     // Jika pembayaran tunai, pastikan uang diterima mencukupi
     if (isTunai) {
-      const total = calculateTotal();
+      const total = amountDue;
       const received = parseCurrencyInput(cashReceived || '0');
       if (isNaN(received) || received <= 0) {
         showErrorNotification('Masukkan jumlah uang tunai yang diterima.');
@@ -561,8 +589,8 @@ const Cashier = () => {
       const transactionData = {
         transaction_type: 'income' as const,
         // time removed as column does not exist in database
-        description: `Penjualan Kasir: ${customerName ? `[${customerName}] ` : ''}${itemsDescription}`,
-        amount: total,
+        description: `${isDp ? 'DP ' : ''}Penjualan Kasir: ${customerName ? `[${customerName}] ` : ''}${itemsDescription}`,
+        amount: amountDue,
         currency: 'IDR',
         payment_method: paymentMethodName,
         transaction_date: new Date().toISOString().split('T')[0],
@@ -581,9 +609,12 @@ const Cashier = () => {
           discount: discount,
           ppn: ppn,
           total: total,
+          payment_stage: isDp ? 'dp' : 'lunas',
+          amount_paid: amountDue,
+          sisa_tagihan: isDp ? Math.round(total) - amountDue : 0,
           payment_type: selectedPaymentType?.type,
-          cash_received: isTunai ? parseCurrencyInput(cashReceived) : total,
-          change: isTunai ? parseCurrencyInput(cashReceived) - total : 0,
+          cash_received: isTunai ? parseCurrencyInput(cashReceived) : amountDue,
+          change: isTunai ? parseCurrencyInput(cashReceived) - amountDue : 0,
           shift_id: activeShift?.id || null
         })
       };
@@ -615,9 +646,14 @@ const Cashier = () => {
           price: Math.round(item.hargaJual),
           subtotal: Math.round(item.manualTotal ?? (item.hargaJual * item.qty))
         })),
-        sub_total: Math.round(total),
-        uang_diterima: Math.round(isTunai ? parseCurrencyInput(cashReceived) : total),
-        uang_kembalian: Math.round(isTunai ? parseCurrencyInput(cashReceived) - total : 0),
+        // sub_total = uang yang benar-benar diterima sekarang (nominal DP untuk transaksi DP),
+        // sehingga kas shift & rekap per metode bayar tetap benar
+        sub_total: Math.round(amountDue),
+        uang_diterima: Math.round(isTunai ? parseCurrencyInput(cashReceived) : amountDue),
+        uang_kembalian: Math.round(isTunai ? parseCurrencyInput(cashReceived) - amountDue : 0),
+        payment_stage: isDp ? 'dp' as const : 'lunas' as const,
+        total_tagihan: Math.round(total),
+        sisa_tagihan: isDp ? Math.round(total) - Math.round(amountDue) : 0,
         ppn: Math.round(ppn),
         discount: Math.round(discount),
         payment_method: paymentMethodName,
@@ -680,11 +716,15 @@ const Cashier = () => {
       summary += `PPN (11%): +${formatCurrency(ppn)}\n`;
     }
     summary += `Total: ${formatCurrency(total)}\n`;
+    if (isDp) {
+      summary += `DP: ${formatCurrency(amountDue)}\n`;
+      summary += `Sisa Tagihan: ${formatCurrency(Math.round(total) - amountDue)}\n`;
+    }
     summary += `Metode Pembayaran: ${paymentMethodName}\n`;
 
     if (isTunai && cashReceived) {
       const received = parseCurrencyInput(cashReceived);
-      const change = received - total;
+      const change = received - amountDue;
       summary += `Uang Diterima: ${formatCurrency(received)}\n`;
       summary += `Kembalian: ${formatCurrency(change)}\n`;
     }
@@ -711,13 +751,16 @@ const Cashier = () => {
         ppn: ppn, // PPN in rupiah
         desain: 0,
         biayaLainnya: 0,
-        downPayment: total, // Full payment in cashier
+        downPayment: isDp ? amountDue : total, // Full payment in cashier (or DP amount)
         pelunasan: 0,
+        paymentStage: isDp ? 'dp' : 'lunas',
+        amountPaidNow: amountDue,
+        remaining: isDp ? Math.round(total) - amountDue : 0,
         taxChecked: includePPN,
         paymentType: paymentMethod,
         paymentMethod: paymentMethodName,
         cashier: cashierName, // Auto-filled from logged-in user
-        cashReceived: isTunai ? parseCurrencyInput(cashReceived) : total,
+        cashReceived: isTunai ? parseCurrencyInput(cashReceived) : amountDue,
         transactionId: transactionCode,         // ✅ Use backend code
         estimasi: new Date().toISOString().split('T')[0],
         estimasiWaktu: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
@@ -745,6 +788,8 @@ const Cashier = () => {
     setCustomerName('');
     setPaymentMethod('');
     setCashReceived('');
+    setPaymentStage('lunas');
+    setDpAmount('');
     setDiscountValue('0');
     setIncludePPN(false);
   };
@@ -754,6 +799,8 @@ const Cashier = () => {
     setCart([]);
     setCustomerName('');
     setPaymentMethod("");
+    setPaymentStage('lunas');
+    setDpAmount('');
     setDiscountValue('0');
     setIncludePPN(false);
     setCashReceived('');
@@ -773,6 +820,24 @@ const Cashier = () => {
 
     // Show success notification with change amount
     showSuccessNotification(`Pembayaran Order Berhasil!\nKembalian: Rp ${new Intl.NumberFormat('id-ID').format(changeAmount)}`);
+  };
+
+  // Pelunasan DP selesai disimpan oleh PelunasanDpModal
+  const handlePelunasanDpComplete = async ({ printData, printNota, isTunai, change }: PelunasanDpResult) => {
+    refetchTransactions();
+    showSuccessNotification(`Pelunasan Berhasil!\nKembalian: ${formatCurrency(change)}`);
+
+    if (printNota) {
+      // Laci kas dibuka saat nota dicetak (onPrint PrintOverlay)
+      setLastTransactionData(printData);
+      setShowPrintOverlay(true);
+    } else if (isTunai) {
+      try {
+        await handleOpenCashDrawer();
+      } catch (error) {
+        console.error('Failed to open cash drawer:', error);
+      }
+    }
   };
 
   // ── Hold Transaction handlers ──────────────────────────────────────────────
@@ -924,6 +989,15 @@ const Cashier = () => {
                   >
                     <Receipt className="w-4 h-4 mr-1" />
                     Bayar Tagihan
+                  </Button>
+                  <Button
+                    onClick={() => setIsPelunasanDpOpen(true)}
+                    variant="outline"
+                    size="sm"
+                    className="ml-2 text-purple-700 bg-purple-50 border-purple-200 hover:bg-purple-100"
+                  >
+                    <Receipt className="w-4 h-4 mr-1" />
+                    Pelunasan DP
                   </Button>
                    <Button
                      onClick={handleClickCloseShift}
@@ -1473,7 +1547,9 @@ const Cashier = () => {
                 <div className="flex flex-col gap-3">
                   {/* Diskon dan PPN */}
                   <div className="mb-3">
-                    <p className="text-sm font-medium mb-1">Nama Customer (Opsional)</p>
+                    <p className="text-sm font-medium mb-1">
+                      {paymentStage === 'dp' ? 'Nama Customer (Wajib untuk DP)' : 'Nama Customer (Opsional)'}
+                    </p>
                     <Input
                       type="text"
                       placeholder="Nama Customer (Default: Guest)"
@@ -1518,6 +1594,52 @@ const Cashier = () => {
                         <span className="text-sm font-medium">Termasuk PPN 11%</span>
                       </label>
                     </div>
+                  </div>
+
+                  {/* Jenis Pembayaran: Lunas / DP */}
+                  <div>
+                    <p className="text-sm font-medium mb-1">Jenis Pembayaran</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button
+                        type="button"
+                        variant={paymentStage === 'lunas' ? 'default' : 'outline'}
+                        className="h-9 text-sm"
+                        onClick={() => {
+                          setPaymentStage('lunas');
+                          setDpAmount('');
+                        }}
+                      >
+                        Lunas
+                      </Button>
+                      <Button
+                        type="button"
+                        variant={paymentStage === 'dp' ? 'default' : 'outline'}
+                        className="h-9 text-sm"
+                        onClick={() => setPaymentStage('dp')}
+                      >
+                        DP (Uang Muka)
+                      </Button>
+                    </div>
+                    {paymentStage === 'dp' && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-end mt-2">
+                        <div>
+                          <p className="text-sm font-medium mb-1">Nominal DP</p>
+                          <Input
+                            type="text"
+                            placeholder="0"
+                            value={dpAmount}
+                            onChange={(e) => setDpAmount(formatCurrencyInput(parseCurrencyInput(e.target.value)))}
+                            className="h-10 text-sm"
+                          />
+                        </div>
+                        <div className="text-sm text-gray-600 pb-2">
+                          Sisa tagihan:{' '}
+                          <span className="font-semibold text-gray-900">
+                            {formatCurrency(Math.max(0, Math.round(calculateTotal()) - calculateAmountDue()))}
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
@@ -1596,7 +1718,7 @@ const Cashier = () => {
                     if (!isTunai) return null;
 
                     const presetAmounts = [2000, 5000, 10000, 15000, 20000, 50000, 100000];
-                    const total = calculateTotal();
+                    const total = calculateAmountDue();
                     const received = parseCurrencyInput(cashReceived || '0');
                     const change = received - total;
 
@@ -1698,7 +1820,7 @@ const Cashier = () => {
                       size="default"
                       disabled={cart.length === 0 || !paymentMethod || !activeShift}
                     >
-                      Bayar
+                      {paymentStage === 'dp' ? 'Bayar DP' : 'Bayar'}
                     </Button>
                   </div>
                 </div>
@@ -1771,6 +1893,16 @@ const Cashier = () => {
         activeShiftId={activeShift?.id || ''}
         onClose={() => setIsBayarTagihanOpen(false)}
         onPaymentComplete={handleTagihanPaymentComplete}
+      />
+
+      <PelunasanDpModal
+        isOpen={isPelunasanDpOpen}
+        onClose={() => setIsPelunasanDpOpen(false)}
+        paymentTypes={activePaymentTypes}
+        activeShiftId={activeShift?.id || null}
+        cashierName={cashierName}
+        createTransaction={createTransaction}
+        onComplete={handlePelunasanDpComplete}
       />
 
       <HoldTransactionPanel

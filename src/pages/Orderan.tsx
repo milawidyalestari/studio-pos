@@ -60,7 +60,8 @@ const Orderan = () => {
   });
 
   // Filter orders untuk table view - sembunyikan order dengan status "Selesai-Diambil"
-  const allOrders = dbOrders || [];
+  // Order divisi Advertising hanya tampil di halaman Advertising
+  const allOrders = (dbOrders || []).filter(order => (order as { divisi?: string }).divisi !== 'advertising');
   const filteredOrdersForTable = allOrders.filter(order => {
     const statusName = order.order_statuses?.name;
     return statusName !== 'Selesai-Diambil';

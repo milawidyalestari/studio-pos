@@ -8,6 +8,7 @@ export const APP_CONFIG = {
 export const ROUTES = {
   DASHBOARD: '/dashboard',
   ORDERAN: '/orderan',
+  ADVERTISING: '/advertising',
   TRANSACTION: '/transaction',
   CASHIER: '/cashier',
   INVENTORY: '/inventory',

@@ -5,6 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Button } from '@/components/ui/button';
 import { useProducts, Product, useCreateProduct } from '@/hooks/useProducts';
 import { calculateProductPrice } from '@/services/productPricing';
+import { usePricingSettings } from '@/hooks/usePricingSettings';
 import { formatCurrency } from '@/services/masterData';
 import ProductSelectionModal from './ProductSelectionModal';
 import { useQuery } from '@tanstack/react-query';
@@ -53,6 +54,7 @@ const ItemFormSection = ({
   onEditingStateChange
 }: ItemFormSectionProps) => {
   const { data: products, isLoading: productsLoading, refetch: refetchProducts } = useProducts();
+  const { settings: pricingRounding } = usePricingSettings();
   const [showItemSelectionModal, setShowItemSelectionModal] = useState(false);
   const [showMaterialSelectionModal, setShowMaterialSelectionModal] = useState(false);
   const [showProductForm, setShowProductForm] = useState(false);
@@ -175,7 +177,7 @@ const ItemFormSection = ({
     const materialForPricing = lebarMaksimum ? { lebar_maksimum: lebarMaksimum } : undefined;
 
     const unitPrice = selectedItemProduct.harga_jual || 0;
-    let totalPrice = calculateProductPrice(selectedItemProduct, quantity, panjang, lebar, materialForPricing);
+    let totalPrice = calculateProductPrice(selectedItemProduct, quantity, panjang, lebar, materialForPricing, pricingRounding);
 
     // Add finishing cost if selected
     if (currentItem.finishing && currentItem.finishing !== 'none') {

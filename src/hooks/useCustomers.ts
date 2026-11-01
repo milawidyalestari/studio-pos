@@ -37,6 +37,27 @@ export const generateCustomerCode = async (): Promise<string> => {
   }
 };
 
+// Cari customer berdasarkan nama (abaikan huruf besar/kecil & spasi di tepi); buat baru jika belum ada.
+// Mengembalikan id customer dan apakah customer baru dibuat.
+export const findOrCreateCustomerByName = async (name: string): Promise<{ id: string; created: boolean } | null> => {
+  const customerName = name.trim();
+  if (!customerName) return null;
+
+  const existingCustomers = await databaseService.query<{ id: string; nama: string }>('customers', {
+    select: 'id, nama'
+  });
+  const existing = existingCustomers?.find(
+    c => c.nama?.trim().toLowerCase() === customerName.toLowerCase()
+  );
+  if (existing) return { id: existing.id, created: false };
+
+  const newCustomer = await databaseService.create<{ id: string; kode: string; nama: string }>('customers', {
+    kode: await generateCustomerCode(),
+    nama: customerName,
+  });
+  return { id: newCustomer.id, created: true };
+};
+
 export const useCustomers = () => {
   const { toast } = useToast();
   const queryClient = useQueryClient();

@@ -15,6 +15,7 @@ import {
   BookOpen,
   X,
   Minimize2,
+  Megaphone,
   Home as HomeIcon
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -54,6 +55,12 @@ const menuItems = [
     label: 'Orderan',
     icon: FileText,
     permission: { menu: 'Orderan', action: 'view_orders' }
+  },
+  {
+    path: ROUTES.ADVERTISING,
+    label: 'Advertising',
+    icon: Megaphone,
+    permission: { menu: 'Advertising', action: 'view_orders' }
   },
   {
     path: ROUTES.TRANSACTION,

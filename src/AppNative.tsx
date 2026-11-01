@@ -16,6 +16,7 @@ import Settings from "./pages/Settings";
 import Cashier from "./pages/Cashier";
 import Accounting from "./pages/Accounting";
 import Suppliers from "./pages/Suppliers";
+import Advertising from "./pages/Advertising";
 import Home from "./pages/Home";
 import NotFound from "./pages/NotFound";
 import React from 'react';
@@ -70,6 +71,7 @@ const App = () => {
                           <Route path="/cashier" element={<Layout><Cashier /></Layout>} />
                           <Route path="/accounting" element={<Layout><Accounting /></Layout>} />
                           <Route path="/suppliers" element={<Layout><Suppliers /></Layout>} />
+                          <Route path="/advertising" element={<Layout><Advertising /></Layout>} />
                           <Route path="*" element={<NotFound />} />
                         </Routes>
                       </AppRouter>
@@ -108,6 +110,7 @@ const App = () => {
                   <Route path="/cashier" element={<Layout><Cashier /></Layout>} />
                   <Route path="/accounting" element={<Layout><Accounting /></Layout>} />
                   <Route path="/suppliers" element={<Layout><Suppliers /></Layout>} />
+                  <Route path="/advertising" element={<Layout><Advertising /></Layout>} />
                   <Route path="*" element={<NotFound />} />
                 </Routes>
               </HashRouter>

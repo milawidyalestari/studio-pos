@@ -23,12 +23,13 @@ import { usePrintOverlay } from '@/hooks/usePrintOverlay';
 import { PrintOverlay } from '@/components/PrintOverlay';
 import { mapOrderItemsWithNames } from '@/utils/productMapping';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { generateCustomerCode } from '@/hooks/useCustomers';
+import { findOrCreateCustomerByName } from '@/hooks/useCustomers';
 import AddStockModal from '@/components/AddStockModal';
 import { X, Save, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useOrderTemplates } from '@/hooks/useOrderTemplates';
+import { usePricingSettings } from '@/hooks/usePricingSettings';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -162,22 +163,10 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
     if (!customerName) return null;
 
     try {
-      const existingCustomers = await databaseService.query<{ id: string; nama: string }>('customers', {
-        select: 'id, nama'
-      });
-      const existing = existingCustomers?.find(
-        c => c.nama?.trim().toLowerCase() === customerName.toLowerCase()
-      );
-
-      let customerId: string;
-      if (existing) {
-        customerId = existing.id;
-      } else {
-        const newCustomer = await databaseService.create<{ id: string; kode: string; nama: string }>('customers', {
-          kode: await generateCustomerCode(),
-          nama: customerName,
-        });
-        customerId = newCustomer.id;
+      const result = await findOrCreateCustomerByName(customerName);
+      if (!result) return null;
+      const customerId = result.id;
+      if (result.created) {
         queryClient.invalidateQueries({ queryKey: ['customers'] });
         toast({
           title: "Customer Baru Disimpan",
@@ -195,6 +184,7 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
     }
   };
   const { data: products } = useProducts();
+  const { settings: pricingRounding } = usePricingSettings();
   // Tambahkan query untuk materials
   const { data: materials = [], refetch: refetchMaterials } = useQuery({
     queryKey: ['materials'],
@@ -525,7 +515,7 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
 
     console.log('🧱 Material info:', { materialCode: item.bahan, material, lebarMaksimum });
 
-    let subtotal = calculateProductPrice(product, quantity, panjang, lebar, materialForPricing);
+    let subtotal = calculateProductPrice(product, quantity, panjang, lebar, materialForPricing, pricingRounding);
     console.log('💰 Price from calculateProductPrice:', subtotal);
 
     // Add finishing cost if selected

@@ -7,9 +7,17 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
 import { Receipt, FolderOpen } from 'lucide-react';
+import { usePricingSettings } from '@/hooks/usePricingSettings';
+import { PricingRoundingSettings, RoundingMode, roundPrice } from '@/services/productPricing';
+
+const formatRupiah = (value: number) => `Rp ${value.toLocaleString('id-ID')}`;
+
+// Contoh nilai untuk pratinjau pembulatan
+const ROUNDING_PREVIEW_VALUES = [12350, 12650];
 
 export const TransactionSettings = () => {
   const { toast } = useToast();
+  const { settings: savedPricingRounding, saveSettings: savePricingRounding, isSaving: isSavingPricing } = usePricingSettings();
   
   // State untuk setiap pengaturan transaksi
   const [enableUserLogin, setEnableUserLogin] = useState(true);
@@ -22,7 +30,11 @@ export const TransactionSettings = () => {
   const [enableAdminAuth, setEnableAdminAuth] = useState(true);
   const [enablePhotoImage, setEnablePhotoImage] = useState(false);
   const [uploadPath, setUploadPath] = useState('C:\\Upload Files (x86)\\Software Percetakan\\_Joto\\');
-  const [nominalRounding, setNominalRounding] = useState('0');
+  // Pembulatan harga (produk tidak dikunci) - disimpan di server, berlaku untuk semua komputer
+  const [roundingEnabled, setRoundingEnabled] = useState(savedPricingRounding.enabled);
+  const [roundingMultiple, setRoundingMultiple] = useState(String(savedPricingRounding.multiple));
+  const [roundingMode, setRoundingMode] = useState<RoundingMode>(savedPricingRounding.mode);
+  const [minUnitPrice, setMinUnitPrice] = useState(String(savedPricingRounding.minUnitPrice));
   const [minimalDimensionRounding, setMinimalDimensionRounding] = useState('0');
   const [monitorStatusOrder, setMonitorStatusOrder] = useState('No Order terlamai');
   const [checkMemberExpiry, setCheckMemberExpiry] = useState(false);
@@ -39,7 +51,6 @@ export const TransactionSettings = () => {
     const savedEnableAdminAuth = localStorage.getItem('transaction_enableAdminAuth');
     const savedEnablePhotoImage = localStorage.getItem('transaction_enablePhotoImage');
     const savedUploadPath = localStorage.getItem('transaction_uploadPath');
-    const savedNominalRounding = localStorage.getItem('transaction_nominalRounding');
     const savedMinimalDimensionRounding = localStorage.getItem('transaction_minimalDimensionRounding');
     const savedMonitorStatusOrder = localStorage.getItem('transaction_monitorStatusOrder');
     const savedCheckMemberExpiry = localStorage.getItem('transaction_checkMemberExpiry');
@@ -54,11 +65,25 @@ export const TransactionSettings = () => {
     if (savedEnableAdminAuth !== null) setEnableAdminAuth(savedEnableAdminAuth === 'true');
     if (savedEnablePhotoImage !== null) setEnablePhotoImage(savedEnablePhotoImage === 'true');
     if (savedUploadPath) setUploadPath(savedUploadPath);
-    if (savedNominalRounding) setNominalRounding(savedNominalRounding);
     if (savedMinimalDimensionRounding) setMinimalDimensionRounding(savedMinimalDimensionRounding);
     if (savedMonitorStatusOrder) setMonitorStatusOrder(savedMonitorStatusOrder);
     if (savedCheckMemberExpiry !== null) setCheckMemberExpiry(savedCheckMemberExpiry === 'true');
   }, []);
+
+  // Isi form pembulatan dengan nilai dari server setelah selesai dimuat
+  useEffect(() => {
+    setRoundingEnabled(savedPricingRounding.enabled);
+    setRoundingMultiple(String(savedPricingRounding.multiple));
+    setRoundingMode(savedPricingRounding.mode);
+    setMinUnitPrice(String(savedPricingRounding.minUnitPrice));
+  }, [savedPricingRounding]);
+
+  const pricingRoundingDraft: PricingRoundingSettings = {
+    enabled: roundingEnabled,
+    multiple: Number(roundingMultiple) || 0,
+    mode: roundingMode,
+    minUnitPrice: Number(minUnitPrice) || 0,
+  };
 
   const handleBrowseFolder = async () => {
     // Check if running in Electron
@@ -89,7 +114,24 @@ export const TransactionSettings = () => {
     }
   };
 
-  const handleSaveAll = () => {
+  const handleSaveAll = async () => {
+    if (roundingEnabled && !(Number(roundingMultiple) > 0)) {
+      toast({
+        title: "Gagal",
+        description: "Kelipatan pembulatan harus lebih dari 0.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (!(Number(minUnitPrice) >= 0)) {
+      toast({
+        title: "Gagal",
+        description: "Harga minimum per unit tidak boleh negatif.",
+        variant: "destructive",
+      });
+      return;
+    }
+
     // Save all transaction settings to localStorage
     localStorage.setItem('transaction_enableUserLogin', enableUserLogin.toString());
     localStorage.setItem('transaction_updateMasterPrice', updateMasterPrice.toString());
@@ -101,10 +143,22 @@ export const TransactionSettings = () => {
     localStorage.setItem('transaction_enableAdminAuth', enableAdminAuth.toString());
     localStorage.setItem('transaction_enablePhotoImage', enablePhotoImage.toString());
     localStorage.setItem('transaction_uploadPath', uploadPath);
-    localStorage.setItem('transaction_nominalRounding', nominalRounding);
     localStorage.setItem('transaction_minimalDimensionRounding', minimalDimensionRounding);
     localStorage.setItem('transaction_monitorStatusOrder', monitorStatusOrder);
     localStorage.setItem('transaction_checkMemberExpiry', checkMemberExpiry.toString());
+
+    // Pembulatan harga disimpan ke server agar sama di semua komputer
+    try {
+      await savePricingRounding(pricingRoundingDraft);
+    } catch (error) {
+      console.error('Gagal menyimpan pengaturan pembulatan harga:', error);
+      toast({
+        title: "Gagal",
+        description: "Pengaturan pembulatan harga gagal disimpan ke server. Pengaturan lain sudah tersimpan.",
+        variant: "destructive",
+      });
+      return;
+    }
     
     toast({
       title: "Berhasil",
@@ -259,18 +313,82 @@ export const TransactionSettings = () => {
             </div>
           </div>
 
-          {/* Pembulatan Nominal & Dimensi Minimal */}
-          <div className="grid grid-cols-2 gap-4 pt-4 border-t">
-            <div className="space-y-2">
-              <Label htmlFor="nominal-rounding">Pembulatan Nominal</Label>
-              <Input
-                id="nominal-rounding"
-                type="number"
-                value={nominalRounding}
-                onChange={(e) => setNominalRounding(e.target.value)}
-                placeholder="0"
-              />
+          {/* Pembulatan Harga (produk yang harganya tidak dikunci) */}
+          <div className="space-y-4 pt-4 border-t">
+            <div>
+              <Label className="text-base">Pembulatan Harga</Label>
+              <p className="text-sm text-muted-foreground">
+                Berlaku untuk produk yang harganya tidak dikunci. Produk dengan harga dikunci tidak pernah dibulatkan,
+                dan biaya finishing tidak ikut dibulatkan. Disimpan di server sehingga berlaku untuk semua komputer.
+              </p>
             </div>
+
+            <div className="flex items-center space-x-2">
+              <Checkbox
+                id="enable-price-rounding"
+                checked={roundingEnabled}
+                onCheckedChange={(checked) => setRoundingEnabled(checked as boolean)}
+              />
+              <Label htmlFor="enable-price-rounding" className="cursor-pointer">
+                Aktifkan pembulatan harga
+              </Label>
+            </div>
+
+            <div className="grid grid-cols-3 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="rounding-multiple">Kelipatan Pembulatan</Label>
+                <Input
+                  id="rounding-multiple"
+                  type="number"
+                  min={1}
+                  value={roundingMultiple}
+                  onChange={(e) => setRoundingMultiple(e.target.value)}
+                  placeholder="1000"
+                  disabled={!roundingEnabled}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="rounding-mode">Arah Pembulatan</Label>
+                <Select value={roundingMode} onValueChange={(value) => setRoundingMode(value as RoundingMode)} disabled={!roundingEnabled}>
+                  <SelectTrigger id="rounding-mode">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="nearest">Terdekat</SelectItem>
+                    <SelectItem value="up">Selalu ke atas</SelectItem>
+                    <SelectItem value="down">Selalu ke bawah</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="min-unit-price">Harga Minimum per Unit</Label>
+                <Input
+                  id="min-unit-price"
+                  type="number"
+                  min={0}
+                  value={minUnitPrice}
+                  onChange={(e) => setMinUnitPrice(e.target.value)}
+                  placeholder="10000"
+                />
+                <p className="text-xs text-muted-foreground">Isi 0 untuk tanpa harga minimum. Tidak berlaku untuk produk dengan harga dikunci.</p>
+              </div>
+            </div>
+
+            <div className="text-sm text-muted-foreground">
+              Contoh:{' '}
+              {ROUNDING_PREVIEW_VALUES.map((value, i) => (
+                <span key={value}>
+                  {i > 0 && ', '}
+                  {formatRupiah(value)} → <span className="font-medium text-foreground">{formatRupiah(roundPrice(value, pricingRoundingDraft))}</span>
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {/* Pembulatan Dimensi Minimal */}
+          <div className="grid grid-cols-2 gap-4 pt-4 border-t">
 
             <div className="space-y-2">
               <Label htmlFor="dimension-rounding">Pembulatan Dimensi Minimal</Label>
@@ -315,8 +433,8 @@ export const TransactionSettings = () => {
 
       {/* Tombol Simpan */}
       <div className="flex justify-end pt-4">
-        <Button onClick={handleSaveAll} size="lg" className="px-8">
-          Simpan Pengaturan Transaksi
+        <Button onClick={handleSaveAll} size="lg" className="px-8" disabled={isSavingPricing}>
+          {isSavingPricing ? 'Menyimpan...' : 'Simpan Pengaturan Transaksi'}
         </Button>
       </div>
     </div>

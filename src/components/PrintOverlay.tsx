@@ -1088,9 +1088,14 @@ export const PrintOverlay: React.FC<PrintOverlayProps> = ({
       const strukSettings = getStrukSettings();
 
       // Calculate payment amounts
+      // paymentStage: 'lunas' (default), 'dp' (nota DP), 'pelunasan' (nota pelunasan)
+      const paymentStage = orderData?.paymentStage || 'lunas';
       const totalAmount = orderData?.totalAmount || 0;
-      const cashReceived = orderData?.cashReceived || totalAmount;
-      const changeAmount = cashReceived - totalAmount;
+      const amountPaidNow = paymentStage === 'lunas' ? totalAmount : (orderData?.amountPaidNow || 0);
+      const cashReceived = orderData?.cashReceived || amountPaidNow;
+      const changeAmount = cashReceived - amountPaidNow;
+      const remainingAfterPayment = paymentStage === 'dp' ? (orderData?.remaining || 0) : 0;
+      const formatRp = (value: number) => `Rp ${Math.round(value || 0).toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 
       // Get current date and time
       const now = new Date();
@@ -1275,12 +1280,24 @@ export const PrintOverlay: React.FC<PrintOverlayProps> = ({
           ` : ''}
           
           <div class="separator"></div>
-          
+
+          ${paymentStage !== 'lunas' ? `
+            <div style="text-align: center; font-size: 14px; font-weight: bold; margin-bottom: 5px;">
+              ${paymentStage === 'dp' ? 'NOTA DP (UANG MUKA)' : 'NOTA PELUNASAN'}
+            </div>
+          ` : ''}
+
           <div class="section">
             <div class="info-row">
               <span class="info-label">Transaction ID:</span>
               <span class="info-value">${orderData?.transactionId || orderData?.orderNumber || 'N/A'}</span>
             </div>
+            ${paymentStage === 'pelunasan' && orderData?.pelunasanCode ? `
+            <div class="info-row">
+              <span class="info-label">No. Pelunasan:</span>
+              <span class="info-value">${orderData.pelunasanCode}</span>
+            </div>
+            ` : ''}
             ${orderData?.customerName ? `
             <div class="info-row">
               <span class="info-label">Pelanggan:</span>
@@ -1336,6 +1353,22 @@ export const PrintOverlay: React.FC<PrintOverlayProps> = ({
             <span class="payment-label">Total:</span>
             <span class="payment-value">Rp ${totalAmount.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
           </div>
+          ${paymentStage === 'dp' ? `
+            <div class="payment-row">
+              <span class="payment-label">DP:</span>
+              <span class="payment-value">${formatRp(amountPaidNow)}</span>
+            </div>
+          ` : ''}
+          ${paymentStage === 'pelunasan' ? `
+            <div class="payment-row">
+              <span class="payment-label">DP${orderData?.dpDate ? ` (${orderData.dpDate})` : ''}:</span>
+              <span class="payment-value">${formatRp(orderData?.downPayment || 0)}</span>
+            </div>
+            <div class="payment-row">
+              <span class="payment-label">Pelunasan:</span>
+              <span class="payment-value">${formatRp(amountPaidNow)}</span>
+            </div>
+          ` : ''}
           <div class="payment-row">
             <span class="payment-label">Bayar:</span>
             <span class="payment-value">Rp ${cashReceived.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
@@ -1344,12 +1377,24 @@ export const PrintOverlay: React.FC<PrintOverlayProps> = ({
             <span class="payment-label" style="font-size: 13px;">Kembali:</span>
             <span class="payment-value" style="font-size: 13px; font-weight: 900; ${changeAmount > 0 ? 'color: #16a34a;' : ''}">Rp ${changeAmount.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
           </div>
+          ${paymentStage !== 'lunas' ? `
+            <div class="payment-row" style="margin-top: 4px;">
+              <span class="payment-label" style="font-size: 13px;">Sisa Tagihan:</span>
+              <span class="payment-value" style="font-size: 13px; font-weight: 900;">${remainingAfterPayment > 0 ? formatRp(remainingAfterPayment) : 'Lunas'}</span>
+            </div>
+          ` : ''}
           
           <div style="margin-top: 10px;"></div>
           
           <div class="section">
+            ${paymentStage === 'pelunasan' && orderData?.dpPaymentMethod ? `
             <div class="info-row">
-              <span class="info-label">Pembayaran:</span>
+              <span class="info-label">Pembayaran DP:</span>
+              <span class="info-value">${orderData.dpPaymentMethod}</span>
+            </div>
+            ` : ''}
+            <div class="info-row">
+              <span class="info-label">${paymentStage === 'dp' ? 'Pembayaran DP:' : paymentStage === 'pelunasan' ? 'Pembayaran Pelunasan:' : 'Pembayaran:'}</span>
               <span class="info-value">${orderData?.paymentMethod || 'Cash'}</span>
             </div>
             <div class="info-row">
@@ -1358,7 +1403,7 @@ export const PrintOverlay: React.FC<PrintOverlayProps> = ({
             </div>
           </div>
           
-          ${strukSettings.struk.showLunasLogo && strukSettings.struk.lunasLogo.url ? `
+          ${strukSettings.struk.showLunasLogo && strukSettings.struk.lunasLogo.url && paymentStage !== 'dp' ? `
             <div class="payment-stamp">
               <img class="stamp-image" src="${strukSettings.struk.lunasLogo.url}" alt="Lunas Stamp" style="height: 60px; width: auto; object-fit: contain;" />
             </div>

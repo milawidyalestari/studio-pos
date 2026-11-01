@@ -142,8 +142,9 @@ export const useOrders = (options?: { enableAutoRefresh?: boolean }) => {
           // If duplicate key error on order_number, regenerate and retry once
           if (createError?.message?.includes('orders_order_number_key')) {
             console.warn('⚠️ Duplicate order_number detected, regenerating and retrying...');
-            const { generateOrderNumber } = await import('@/services/orderService');
-            const newOrderNumber = await generateOrderNumber();
+            const { generateOrderNumber, generateAdvOrderNumber, ADV_ORDER_PREFIX } = await import('@/services/orderService');
+            const isAdvOrder = String(orderDataWithPaymentUpdate.order_number || '').startsWith(ADV_ORDER_PREFIX);
+            const newOrderNumber = isAdvOrder ? await generateAdvOrderNumber() : await generateOrderNumber();
             console.log('🔢 New order number:', newOrderNumber);
             orderDataWithPaymentUpdate.order_number = newOrderNumber;
             order = await databaseService.create('orders', orderDataWithPaymentUpdate);

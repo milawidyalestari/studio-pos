@@ -3812,7 +3812,10 @@ const Report = () => {
                               id: tx.id,
                               source: 'cashier',
                               display_code: tx.transaction_code || '-',
-                              customer_name: 'Customer Umum',
+                              // Kasir menyimpan 'Guest' bila nama customer dikosongkan
+                              customer_name: tx.customer_name && tx.customer_name.trim() && tx.customer_name !== 'Guest'
+                                ? tx.customer_name
+                                : 'Customer Umum',
                               date: new Date(tx.created_at || ''),
                               amount: Number(tx.sub_total || 0),
                               label: 'Kasir',
