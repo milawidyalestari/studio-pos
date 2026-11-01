@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { TableHeader } from './TableHeader';
 import { SearchAndFilter } from './SearchAndFilter';
 import { ProductOverlayCards } from './ProductOverlayCards';
-import { formatCurrency } from '@/utils/masterDataHelpers';
+import { formatNumber } from '@/utils/formatters';
 import { Product } from '@/hooks/useProducts';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
@@ -59,8 +59,9 @@ export const ProductsTab = forwardRef<ProductsTabRef, ProductsTabProps>(({
   const [filterValue, setFilterValue] = React.useState('');
   const filterFields = [
     { value: 'kode', label: 'Kode' },
-    { value: 'nama', label: 'Nama' }, // ganti 'name' jadi 'nama'
+    { value: 'nama', label: 'Nama' }, 
     { value: 'jenis', label: 'Jenis' },
+    { value: 'kategori', label: 'Kategori' },
     { value: 'satuan', label: 'Satuan' },
     { value: 'harga_beli', label: 'Harga Beli' },
     { value: 'harga_jual', label: 'Harga Jual' },
@@ -131,6 +132,7 @@ export const ProductsTab = forwardRef<ProductsTabRef, ProductsTabProps>(({
       (product.nama || '').toLowerCase().includes(term) ||
       (product.kode || '').toLowerCase().includes(term) ||
       (product.jenis || '').toLowerCase().includes(term) ||
+      (product.category_id && sampleCategories.find(c => c.id === product.category_id)?.category_name?.toLowerCase().includes(term)) ||
       (product.satuan || '').toLowerCase().includes(term) ||
       (product.harga_beli !== undefined && String(product.harga_beli).toLowerCase().includes(term)) ||
       (product.harga_jual !== undefined && String(product.harga_jual).toLowerCase().includes(term))
@@ -139,8 +141,14 @@ export const ProductsTab = forwardRef<ProductsTabRef, ProductsTabProps>(({
   if (filters.length > 0) {
     filteredProducts = filteredProducts.filter(product => {
       return filters.every(f => {
-        const val = ((product as any)[f.field] || '').toString().toLowerCase();
+        let val = '';
+        if (f.field === 'kategori') {
+          val = product.category_id ? (sampleCategories.find(c => c.id === product.category_id)?.category_name || '') : '';
+        } else {
+          val = ((product as any)[f.field] || '').toString();
+        }
         const filterVal = f.value.toLowerCase();
+        val = val.toLowerCase();
         if (f.operator === 'contains') return val.includes(filterVal);
         if (f.operator === 'equals') return val === filterVal;
         return true;
@@ -291,6 +299,7 @@ export const ProductsTab = forwardRef<ProductsTabRef, ProductsTabProps>(({
                     <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Kode</th>
                     <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Jenis</th>
                     <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Nama</th>
+                    <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Kategori</th>
                     <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Satuan</th>
                     <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Harga Beli</th>
                     <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Harga Jual</th>
@@ -298,22 +307,28 @@ export const ProductsTab = forwardRef<ProductsTabRef, ProductsTabProps>(({
                   </tr>
                 </thead>
                 <tbody className="bg-white divide-y divide-gray-200">
-                  {filteredProducts.map((product) => (
-                    <tr key={product.id} className="hover:bg-gray-50">
-                      <td className="px-4 py-2 text-sm font-medium text-gray-900">{product.kode}</td>
-                      <td className="px-4 py-2 text-sm text-gray-900">{product.jenis}</td>
-                      <td className="px-4 py-2 text-sm text-gray-900">{product.nama}</td>
-                      <td className="px-4 py-2 text-sm text-gray-900">{product.satuan}</td>
-                      <td className="px-4 py-2 text-sm text-gray-900">{formatCurrency(product.harga_beli || 0)}</td>
-                      <td className="px-4 py-2 text-sm font-semibold text-[#0050C8]">{formatCurrency(product.harga_jual || 0)}</td>
-                      <td className="px-4 py-2">
-                        <ProductActionButtons product={product} />
-                      </td>
-                    </tr>
-                  ))}
+                  {filteredProducts.map((product) => {
+                    const categoryName = product.category_id 
+                      ? sampleCategories.find(c => c.id === product.category_id)?.category_name || '-'
+                      : '-';
+                    return (
+                      <tr key={product.id} className="hover:bg-gray-50">
+                        <td className="px-4 py-2 text-sm text-gray-900">{product.kode}</td>
+                        <td className="px-4 py-2 text-sm text-gray-900">{product.jenis}</td>
+                        <td className="px-4 py-2 text-sm text-gray-900">{product.nama}</td>
+                        <td className="px-4 py-2 text-sm text-gray-900">{categoryName}</td>
+                        <td className="px-4 py-2 text-sm text-gray-900">{product.satuan}</td>
+                        <td className="px-4 py-2 text-sm text-gray-900">Rp {formatNumber(product.harga_beli || 0)}</td>
+                        <td className="px-4 py-2 text-sm font-semibold text-[#0050C8]">Rp {formatNumber(product.harga_jual || 0)}</td>
+                        <td className="px-4 py-2">
+                          <ProductActionButtons product={product} />
+                        </td>
+                      </tr>
+                    );
+                  })}
                   {filteredProducts.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="px-4 py-12 text-center text-gray-500">
+                      <td colSpan={8} className="px-4 py-12 text-center text-gray-500">
                         {searchTerm ? 'Tidak ada produk yang cocok dengan pencarian Anda.' : 'Belum ada produk. Klik "Tambah Baru" untuk membuat produk pertama Anda.'}
                       </td>
                     </tr>

@@ -1,6 +1,6 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useContext, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { useHasAccess } from '@/context/RoleAccessContext';
+import { useHasAccess, RoleAccessContext } from '@/context/RoleAccessContext';
 import { LoadingSpinner } from '@/components/common/LoadingSpinner';
 
 // Definisi route dengan permission mapping
@@ -9,7 +9,6 @@ const routePermissions = [
   { path: '/orderan', permission: { menu: 'Orderan', action: 'view_orders' } },
   { path: '/transaction', permission: { menu: 'Transaction', action: 'view_transactions' } },
   { path: '/cashier', permission: { menu: 'Transaction', action: 'view_transactions' } },
-  { path: '/finance', permission: { menu: 'Finance', action: 'view_finance' } },
   { path: '/inventory', permission: { menu: 'Inventory', action: 'view_inventory' } },
   { path: '/suppliers', permission: { menu: 'Master Data', action: 'view_suppliers' } },
   { path: '/report', permission: { menu: 'Report', action: 'view_reports' } },
@@ -25,33 +24,75 @@ export const AutoRedirect: React.FC<AutoRedirectProps> = ({ children }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const hasAccess = useHasAccess();
+  const { userRole, permissions } = useContext(RoleAccessContext);
+  const [isRedirecting, setIsRedirecting] = useState(false);
 
   useEffect(() => {
     // Hanya redirect jika sedang di root path "/"
-    if (location.pathname === '/') {
-      // Default redirect ke dashboard untuk Administrator
-      const userRole = localStorage.getItem('azuro_user') ? 
-        JSON.parse(localStorage.getItem('azuro_user') || '{}').role : 'Administrator';
-      
-      if (userRole === 'Administrator') {
-        navigate('/dashboard', { replace: true });
+    if (location.pathname === '/' && !isRedirecting) {
+      setIsRedirecting(true);
+
+      // Get user from localStorage
+      const userStr = localStorage.getItem('azuro_user');
+      if (!userStr) {
+        // Navigate to login using React Router (routes are now flat)
+        navigate('/home', { replace: true });
         return;
       }
-      
-      // Cari halaman pertama yang user miliki akses
-      const firstAccessibleRoute = routePermissions.find(route => {
-        const access = hasAccess(route.permission.menu, route.permission.action);
-        return access;
-      });
 
-      if (firstAccessibleRoute) {
-        navigate(firstAccessibleRoute.path, { replace: true });
-      } else {
-        // Fallback ke dashboard
-        navigate('/dashboard', { replace: true });
+      const user = JSON.parse(userStr);
+      const role = user.role || userRole;
+
+      console.log('🔄 AutoRedirect: Checking access for role:', role);
+      console.log('📋 Current userRole from context:', userRole);
+      console.log('📋 Current permissions:', permissions);
+
+      // Administrator always goes to dashboard - no delay needed
+      if (role === 'Administrator') {
+        console.log('✅ Administrator - redirecting to dashboard');
+        // Use setTimeout to avoid navigation during render
+        setTimeout(() => {
+          navigate('/dashboard', { replace: true });
+        }, 50);
+        return;
+      }
+
+      // For non-admin, wait for permissions to be loaded
+      // Check if permissions are loaded (userRole should match)
+      if (userRole && userRole === role && permissions.length > 0) {
+        console.log('🔍 Permissions loaded, checking accessible routes...');
+
+        const firstAccessibleRoute = routePermissions.find(route => {
+          const access = hasAccess(route.permission.menu, route.permission.action);
+          console.log(`  - ${route.path}: ${access ? '✅' : '❌'}`);
+          return access;
+        });
+
+        if (firstAccessibleRoute) {
+          console.log('✅ Redirecting to:', firstAccessibleRoute.path);
+          setTimeout(() => {
+            navigate(firstAccessibleRoute.path, { replace: true });
+          }, 50);
+        } else {
+          console.log('❌ No accessible routes found - redirecting to no-access page');
+          setTimeout(() => {
+            navigate('/no-access', { replace: true });
+          }, 50);
+        }
+      } else if (userRole && userRole === role && permissions.length === 0) {
+        // Permissions not loaded yet for non-admin, wait a bit
+        console.log('⏳ Waiting for permissions to load...');
+        setTimeout(() => {
+          setIsRedirecting(false); // Reset to trigger useEffect again
+        }, 200);
       }
     }
-  }, [location.pathname, hasAccess, navigate]);
+
+    // Reset isRedirecting when path changes away from root
+    if (location.pathname !== '/' && isRedirecting) {
+      setIsRedirecting(false);
+    }
+  }, [location.pathname, navigate, userRole, permissions, isRedirecting, hasAccess]);
 
   // Jika sedang di root path, show loading
   if (location.pathname === '/') {
@@ -71,57 +112,43 @@ export const AutoRedirect: React.FC<AutoRedirectProps> = ({ children }) => {
 
 // Komponen khusus untuk "No Access"
 export const NoAccessPage: React.FC = () => {
+  const navigate = useNavigate();
+
+  const handleLogout = async () => {
+    try {
+      console.log('🔄 Starting logout process...');
+
+      // Clear user data only (preserve database config)
+      localStorage.removeItem('azuro_user');
+      sessionStorage.clear();
+      console.log('✅ User data cleared (database config preserved)');
+
+      // Small delay to ensure storage is cleared
+      await new Promise(resolve => setTimeout(resolve, 50));
+
+      // Force page reload to login to avoid RequireAuth conflict
+      window.location.hash = '/home';
+      window.location.reload();
+
+    } catch (error) {
+      console.error('❌ Error during logout:', error);
+      // Fallback - force reload to login
+      window.location.hash = '/home';
+      window.location.reload();
+    }
+  };
+
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50">
       <div className="text-center max-w-md">
         <div className="text-red-500 text-6xl mb-4">🚫</div>
         <h2 className="text-xl font-semibold text-gray-900 mb-2">Tidak Ada Akses</h2>
         <p className="text-gray-600 mb-4">
-          Anda tidak memiliki izin untuk mengakses halaman apapun dalam sistem ini. 
+          Anda tidak memiliki izin untuk mengakses halaman apapun dalam sistem ini.
           Silakan hubungi administrator untuk mendapatkan akses.
         </p>
-        <button 
-          onClick={() => {
-            try {
-              console.log('🔄 Starting logout process...');
-              
-              // Step 1: Clear user data
-              localStorage.removeItem('azuro_user');
-              console.log('✅ User data cleared from localStorage');
-              
-              // Step 2: Clear any other auth-related data
-              sessionStorage.removeItem('current_user');
-              console.log('✅ Session data cleared');
-              
-              // Step 3: Check if running in Electron
-              const isElectron = typeof window !== 'undefined' && 
-                (window as any).electronAPI?.app?.isDev !== undefined;
-              
-              if (isElectron) {
-                // For Electron, reload the page to trigger NativeAppWrapper login flow
-                console.log('🔄 Electron detected, reloading page for login flow');
-                window.location.reload();
-              } else {
-                // For web version, navigate to login
-                window.location.href = '/login';
-                console.log('✅ Navigation to login successful');
-              }
-              
-            } catch (error) {
-              console.error('❌ Error during logout:', error);
-              
-              // Fallback logout method
-              try {
-                localStorage.removeItem('azuro_user');
-                sessionStorage.clear();
-                window.location.reload();
-              } catch (fallbackError) {
-                console.error('❌ Fallback logout failed:', fallbackError);
-                // Last resort - reload page
-                window.location.reload();
-              }
-            }
-          }}
+        <button
+          onClick={handleLogout}
           className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
         >
           Logout

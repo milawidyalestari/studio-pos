@@ -6,6 +6,7 @@ import { ProgramSettings } from './ProgramSettings';
 import { DatabaseSettings } from './DatabaseSettings';
 import { UserSettings } from './UserSettings';
 import { StrukSettings } from './StrukSettings';
+import { TransactionSettings } from './TransactionSettings';
 import { useHasAccess } from '@/context/RoleAccessContext';
 
 export const SettingsTabs = () => {
@@ -18,8 +19,10 @@ export const SettingsTabs = () => {
     if (hasAccess('Settings', 'database_settings')) count++;
     if (hasAccess('Settings', 'user_management')) count++;
     if (hasAccess('Settings', 'system_tools')) count++; // nota
+    if (hasAccess('Settings', 'transaction_settings')) count++; // transaksi
     
     // Dynamic grid calculation based on actual tab count
+    if (count >= 5) return 'grid-cols-5';
     if (count >= 4) return 'grid-cols-4';
     if (count >= 3) return 'grid-cols-3';
     return 'grid-cols-2';
@@ -31,6 +34,7 @@ export const SettingsTabs = () => {
     if (hasAccess('Settings', 'database_settings')) return 'database';
     if (hasAccess('Settings', 'user_management')) return 'users';
     if (hasAccess('Settings', 'system_tools')) return 'nota';
+    if (hasAccess('Settings', 'transaction_settings')) return 'transaction';
     return 'program'; // fallback
   };
 
@@ -56,6 +60,9 @@ export const SettingsTabs = () => {
           )}
           {hasAccess('Settings', 'system_tools') && (
             <TabsTrigger value="nota">Struk</TabsTrigger>
+          )}
+          {hasAccess('Settings', 'transaction_settings') && (
+            <TabsTrigger value="transaction">Transaksi</TabsTrigger>
           )}
         </TabsList>
 
@@ -112,6 +119,22 @@ export const SettingsTabs = () => {
         {hasAccess('Settings', 'system_tools') && (
           <TabsContent value="nota" className="space-y-4">
             <StrukSettings />
+          </TabsContent>
+        )}
+
+        {hasAccess('Settings', 'transaction_settings') && (
+          <TabsContent value="transaction" className="space-y-4">
+            <Card>
+              <CardHeader>
+                <CardTitle>Pengaturan Transaksi</CardTitle>
+                <CardDescription>
+                  Konfigurasi pengaturan untuk proses transaksi dan pembelian.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <TransactionSettings />
+              </CardContent>
+            </Card>
           </TabsContent>
         )}
 

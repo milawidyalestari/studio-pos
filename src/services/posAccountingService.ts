@@ -6,6 +6,7 @@
  */
 
 import { databaseService } from '@/services/databaseService';
+import { supabase } from '@/integrations/supabase/client';
 
 export interface PaymentReceiptData {
   order_id: string;

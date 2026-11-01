@@ -2,104 +2,145 @@ import { databaseService } from '@/services/databaseService';
 import { NotificationService } from './notificationService';
 import { supabase } from '@/integrations/supabase/client';
 
-// Tambahkan fungsi pembulatan custom
-function customRounding(value: number): number {
-  const ribuan = Math.floor(value / 1000) * 1000;
-  const sisa = value - ribuan;
-  if (sisa >= 1 && sisa <= 499) return ribuan;
-  if (sisa === 500) return ribuan + 500;
-  if (sisa >= 501 && sisa <= 999) return ribuan + 1000;
-  return value; // Sudah bulat ribuan
-}
-
 // Fungsi untuk mengurangi stok bahan berdasarkan produk yang dipesan
-const reduceMaterialStock = async (orderItems: any[]) => {
+// Menggunakan 2 metode: product_materials (jika ada) atau bahan_id langsung dari products
+export const reduceMaterialStock = async (orderItems: any[]) => {
   try {
     console.log('Starting material stock reduction for order items:', orderItems);
-    
+
     for (const item of orderItems) {
-      // Cari produk berdasarkan item_name (nama produk)
-      const { data: product, error: productError } = await supabase
-        .from('products')
-        .select('id, kode, nama')
-        .eq('nama', item.item_name)
-        .single();
-      
-      if (productError || !product) {
+      // Cari produk berdasarkan item_name (nama produk) dengan bahan_id
+      const products = await databaseService.query('products', {
+        where: { nama: item.item_name },
+        limit: 1
+      });
+
+      const product = products && products.length > 0 ? products[0] : null;
+
+      if (!product) {
         console.warn(`Product not found for item: ${item.item_name}`);
         continue;
       }
-      
-      // Cari bahan yang terkait dengan produk ini beserta quantity_per_unit
-      const { data: productMaterials, error: materialsError } = await supabase
-        .from('product_materials')
-        .select('material_id, quantity_per_unit')
-        .eq('product_id', product.id);
-      
-      if (materialsError) {
-        console.error('Error fetching product materials:', materialsError);
-        continue;
+
+      // Metode 1: Coba gunakan product_materials (relasi many-to-many)
+      const productMaterials = await databaseService.query('product_materials', {
+        where: { product_id: (product as any).id }
+      });
+
+      let materialsProcessed = false;
+
+      // Jika ada data di product_materials, gunakan itu
+      if (productMaterials && productMaterials.length > 0) {
+        console.log(`Using product_materials for product: ${(product as any).nama}`);
+
+        for (const productMaterial of productMaterials) {
+          const materials = await databaseService.query('materials', {
+            where: { id: (productMaterial as any).material_id },
+            limit: 1
+          });
+
+          const material = materials && materials.length > 0 ? materials[0] : null;
+
+          if (!material) {
+            console.error(`Error fetching material ${(productMaterial as any).material_id}`);
+            continue;
+          }
+
+          if (!(material as any).stok_aktif) {
+            console.log(`Material ${(material as any).nama} is not active, skipping stock reduction`);
+            continue;
+          }
+
+          // Hitung jumlah yang perlu dikurangi: quantity order × quantity_per_unit
+          const orderQty = parseInt(item.quantity) || 0;
+          const qtyPerUnit = (productMaterial as any).quantity_per_unit > 0 ? (productMaterial as any).quantity_per_unit : 1;
+          const quantityToReduce = orderQty * qtyPerUnit;
+
+          if (quantityToReduce <= 0) continue;
+
+          const newStokKeluar = ((material as any).stok_keluar || 0) + quantityToReduce;
+          const newStokAkhir = ((material as any).stok_akhir || 0) - quantityToReduce;
+
+          await databaseService.update('materials', (material as any).id, {
+            stok_keluar: newStokKeluar,
+            stok_akhir: newStokAkhir,
+            updated_at: new Date().toISOString()
+          });
+
+          await databaseService.create('inventory_movements', {
+            material_id: (material as any).id,
+            tanggal: new Date().toISOString(),
+            tipe_mutasi: 'keluar',
+            jumlah: quantityToReduce,
+            keterangan: `Stok Keluar - Order: ${item.item_name} (${orderQty} unit × ${qtyPerUnit} bahan/unit = ${quantityToReduce} total)`,
+            user_id: null
+          });
+
+          console.log(`✅ Successfully reduced stock for material ${(material as any).nama}: ${quantityToReduce} units (via product_materials)`);
+
+          if (newStokAkhir <= (material as any).stok_minimum) {
+            console.warn(`⚠️ Warning: Material ${(material as any).nama} stock is at or below minimum (${newStokAkhir}/${(material as any).stok_minimum})`);
+          }
+
+          materialsProcessed = true;
+        }
       }
-      
-      if (!productMaterials || productMaterials.length === 0) {
-        console.log(`No materials found for product: ${product.nama}`);
-        continue;
-      }
-      
-      // Ambil detail bahan untuk setiap material_id
-      for (const productMaterial of productMaterials) {
-        const { data: material, error: materialError } = await supabase
-          .from('materials')
-          .select('id, kode, nama, stok_akhir, stok_aktif, stok_minimum, stok_keluar')
-          .eq('id', productMaterial.material_id)
-          .single();
-        if (materialError || !material) {
-          console.error(`Error fetching material ${productMaterial.material_id}:`, materialError);
+
+      // Metode 2: Jika tidak ada product_materials, gunakan bahan_id langsung dari products
+      if (!materialsProcessed && (product as any).bahan_id) {
+        console.log(`Using direct bahan_id for product: ${(product as any).nama}`);
+
+        const materials = await databaseService.query('materials', {
+          where: { id: (product as any).bahan_id },
+          limit: 1
+        });
+
+        const material = materials && materials.length > 0 ? materials[0] : null;
+
+        if (!material) {
+          console.error(`Error fetching material ${(product as any).bahan_id}`);
           continue;
         }
+
         if (!material.stok_aktif) {
           console.log(`Material ${material.nama} is not active, skipping stock reduction`);
           continue;
         }
-        // Hitung jumlah yang perlu dikurangi: quantity order × quantity_per_unit
+
+        // Untuk bahan_id langsung, gunakan quantity order sebagai jumlah pengurangan
         const orderQty = parseInt(item.quantity) || 0;
-        const qtyPerUnit = productMaterial.quantity_per_unit > 0 ? productMaterial.quantity_per_unit : 1;
-        const quantityToReduce = orderQty * qtyPerUnit;
+        const quantityToReduce = orderQty; // 1:1 ratio
+
         if (quantityToReduce <= 0) continue;
-        const newStokKeluar = (material.stok_keluar || 0) + quantityToReduce;
-        const newStokAkhir = (material.stok_akhir || 0) - quantityToReduce;
-        const { error: updateError } = await supabase
-          .from('materials')
-          .update({
-            stok_keluar: newStokKeluar,
-            stok_akhir: newStokAkhir,
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', material.id);
-        if (updateError) {
-          console.error(`Error updating stock for material ${material.nama}:`, updateError);
-          continue;
+
+        const newStokKeluar = ((material as any).stok_keluar || 0) + quantityToReduce;
+        const newStokAkhir = ((material as any).stok_akhir || 0) - quantityToReduce;
+
+        await databaseService.update('materials', (material as any).id, {
+          stok_keluar: newStokKeluar,
+          stok_akhir: newStokAkhir,
+          updated_at: new Date().toISOString()
+        });
+
+        await databaseService.create('inventory_movements', {
+          material_id: (material as any).id,
+          tanggal: new Date().toISOString(),
+          tipe_mutasi: 'keluar',
+          jumlah: quantityToReduce,
+          keterangan: `Stok Keluar - Order: ${item.item_name} (${orderQty} unit)`,
+          user_id: null
+        });
+
+        console.log(`✅ Successfully reduced stock for material ${material.nama}: ${quantityToReduce} units (via bahan_id)`);
+
+        if (newStokAkhir <= (material as any).stok_minimum) {
+          console.warn(`⚠️ Warning: Material ${material.nama} stock is at or below minimum (${newStokAkhir}/${(material as any).stok_minimum})`);
         }
-        const { error: movementError } = await supabase
-          .from('inventory_movements')
-          .insert({
-            material_id: material.id,
-            tanggal: new Date().toISOString(),
-            tipe_mutasi: 'penggunaan',
-            jumlah: -quantityToReduce,
-            keterangan: `Penggunaan untuk order: ${item.item_name} (${orderQty} unit × ${qtyPerUnit} bahan = ${quantityToReduce} total)`,
-            user_id: null
-          });
-        if (movementError) {
-          console.error(`Error recording inventory movement for material ${material.nama}:`, movementError);
-        }
-        console.log(`Successfully reduced stock for material ${material.nama}: ${quantityToReduce} units`);
-        if (newStokAkhir <= material.stok_minimum) {
-          console.warn(`Warning: Material ${material.nama} stock is at or below minimum (${newStokAkhir}/${material.stok_minimum})`);
-        }
+      } else if (!materialsProcessed && !(product as any).bahan_id) {
+        console.log(`⚠️ No material mapping found for product: ${product.nama} (no product_materials and no bahan_id)`);
       }
     }
-    
+
     console.log('Material stock reduction completed successfully');
   } catch (error) {
     console.error('Error in reduceMaterialStock:', error);
@@ -108,103 +149,144 @@ const reduceMaterialStock = async (orderItems: any[]) => {
 };
 
 // Fungsi untuk mengembalikan stok bahan ketika order dihapus atau diupdate
-const restoreMaterialStock = async (orderItems: any[]) => {
+// Menggunakan 2 metode: product_materials (jika ada) atau bahan_id langsung dari products
+export const restoreMaterialStock = async (orderItems: any[]) => {
   try {
     console.log('Starting material stock restoration for order items:', orderItems);
-    
+
     for (const item of orderItems) {
-      // Cari produk berdasarkan item_name (nama produk)
-      const { data: product, error: productError } = await supabase
-        .from('products')
-        .select('id, kode, nama')
-        .eq('nama', item.item_name)
-        .single();
-      
-      if (productError || !product) {
+      // Cari produk berdasarkan item_name (nama produk) dengan bahan_id
+      const products = await databaseService.query('products', {
+        where: { nama: item.item_name },
+        limit: 1
+      });
+
+      const product = products && products.length > 0 ? products[0] : null;
+
+      if (!product) {
         console.warn(`Product not found for item: ${item.item_name}`);
         continue;
       }
-      
-      // Cari bahan yang terkait dengan produk ini beserta quantity_per_unit
-      const { data: productMaterials, error: materialsError } = await supabase
-        .from('product_materials')
-        .select('material_id, quantity_per_unit')
-        .eq('product_id', product.id);
-      
-      if (materialsError) {
-        console.error('Error fetching product materials:', materialsError);
-        continue;
-      }
-      
-      if (!productMaterials || productMaterials.length === 0) {
-        console.log(`No materials found for product: ${product.nama}`);
-        continue;
-      }
-      
-      // Ambil detail bahan untuk setiap material_id
-      for (const productMaterial of productMaterials) {
-        const { data: material, error: materialError } = await supabase
-          .from('materials')
-          .select('id, kode, nama, stok_akhir, stok_aktif, stok_minimum, stok_keluar')
-          .eq('id', productMaterial.material_id)
-          .single();
-        
-        if (materialError || !material) {
-          console.error(`Error fetching material ${productMaterial.material_id}:`, materialError);
-          continue;
-        }
-        
-        // Hanya kembalikan stok jika bahan aktif
-        if (!material.stok_aktif) {
-          console.log(`Material ${material.nama} is not active, skipping stock restoration`);
-          continue;
-        }
-        
-        // Hitung jumlah yang perlu dikembalikan: quantity order × quantity_per_unit
-        const orderQty = parseInt(item.quantity) || 0;
-        const qtyPerUnit = productMaterial.quantity_per_unit > 0 ? productMaterial.quantity_per_unit : 1;
-        const quantityToRestore = orderQty * qtyPerUnit;
-        if (quantityToRestore <= 0) continue;
-        
-        // Update stok bahan
-        const newStokKeluar = Math.max(0, (material.stok_keluar || 0) - quantityToRestore);
-        const newStokAkhir = (material.stok_akhir || 0) + quantityToRestore;
-        
-        // Update stok di database
-        const { error: updateError } = await supabase
-          .from('materials')
-          .update({
+
+      // Metode 1: Coba gunakan product_materials (relasi many-to-many)
+      const productMaterials = await databaseService.query('product_materials', {
+        where: { product_id: (product as any).id }
+      });
+
+      let materialsProcessed = false;
+
+      // Jika ada data di product_materials, gunakan itu
+      if (productMaterials && productMaterials.length > 0) {
+        console.log(`Using product_materials for restoring product: ${(product as any).nama}`);
+
+        for (const productMaterial of productMaterials) {
+          const materials = await databaseService.query('materials', {
+            where: { id: (productMaterial as any).material_id },
+            limit: 1
+          });
+
+          const material = materials && materials.length > 0 ? materials[0] : null;
+
+          if (!material) {
+            console.error(`Error fetching material ${(productMaterial as any).material_id}`);
+            continue;
+          }
+
+          // Hanya kembalikan stok jika bahan aktif
+          if (!(material as any).stok_aktif) {
+            console.log(`Material ${(material as any).nama} is not active, skipping stock restoration`);
+            continue;
+          }
+
+          // Hitung jumlah yang perlu dikembalikan: quantity order × quantity_per_unit
+          const orderQty = parseInt(item.quantity) || 0;
+          const qtyPerUnit = (productMaterial as any).quantity_per_unit > 0 ? (productMaterial as any).quantity_per_unit : 1;
+          const quantityToRestore = orderQty * qtyPerUnit;
+
+          if (quantityToRestore <= 0) continue;
+
+          // Update stok bahan
+          const newStokKeluar = Math.max(0, ((material as any).stok_keluar || 0) - quantityToRestore);
+          const newStokAkhir = ((material as any).stok_akhir || 0) + quantityToRestore;
+
+          // Update stok di database
+          await databaseService.update('materials', (material as any).id, {
             stok_keluar: newStokKeluar,
             stok_akhir: newStokAkhir,
             updated_at: new Date().toISOString()
-          })
-          .eq('id', material.id);
-        
-        if (updateError) {
-          console.error(`Error updating stock for material ${material.nama}:`, updateError);
-          continue;
-        }
-        
-        // Catat pergerakan stok di inventory_movements
-        const { error: movementError } = await supabase
-          .from('inventory_movements')
-          .insert({
-            material_id: material.id,
+          });
+
+          // Catat pergerakan stok di inventory_movements
+          await databaseService.create('inventory_movements', {
+            material_id: (material as any).id,
             tanggal: new Date().toISOString(),
-            tipe_mutasi: 'pengembalian',
-            jumlah: quantityToRestore, // Positif karena pengembalian
-            keterangan: `Pengembalian stok untuk order: ${item.item_name} (${orderQty} unit × ${qtyPerUnit} bahan = ${quantityToRestore} total)`,
+            tipe_mutasi: 'masuk',
+            jumlah: quantityToRestore,
+            keterangan: `Stok Masuk - Pengembalian Order: ${item.item_name} (${orderQty} unit × ${qtyPerUnit} bahan/unit = ${quantityToRestore} total)`,
             user_id: null
           });
-        
-        if (movementError) {
-          console.error(`Error recording inventory movement for material ${material.nama}:`, movementError);
+
+          console.log(`✅ Successfully restored stock for material ${(material as any).nama}: ${quantityToRestore} units (via product_materials)`);
+
+          materialsProcessed = true;
         }
-        
-        console.log(`Successfully restored stock for material ${material.nama}: ${quantityToRestore} units`);
+      }
+
+      // Metode 2: Jika tidak ada product_materials, gunakan bahan_id langsung dari products
+      if (!materialsProcessed && (product as any).bahan_id) {
+        console.log(`Using direct bahan_id for restoring product: ${(product as any).nama}`);
+
+        const materials = await databaseService.query('materials', {
+          where: { id: (product as any).bahan_id },
+          limit: 1
+        });
+
+        const material = materials && materials.length > 0 ? materials[0] : null;
+
+        if (!material) {
+          console.error(`Error fetching material ${(product as any).bahan_id}`);
+          continue;
+        }
+
+        // Hanya kembalikan stok jika bahan aktif
+        if (!(material as any).stok_aktif) {
+          console.log(`Material ${(material as any).nama} is not active, skipping stock restoration`);
+          continue;
+        }
+
+        // Untuk bahan_id langsung, gunakan quantity order sebagai jumlah pengembalian
+        const orderQty = parseInt(item.quantity) || 0;
+        const quantityToRestore = orderQty; // 1:1 ratio
+
+        if (quantityToRestore <= 0) continue;
+
+        // Update stok bahan
+        const newStokKeluar = Math.max(0, ((material as any).stok_keluar || 0) - quantityToRestore);
+        const newStokAkhir = ((material as any).stok_akhir || 0) + quantityToRestore;
+
+        // Update stok di database
+        await databaseService.update('materials', (material as any).id, {
+          stok_keluar: newStokKeluar,
+          stok_akhir: newStokAkhir,
+          updated_at: new Date().toISOString()
+        });
+
+        // Catat pergerakan stok di inventory_movements
+        await databaseService.create('inventory_movements', {
+          material_id: (material as any).id,
+          tanggal: new Date().toISOString(),
+          tipe_mutasi: 'masuk',
+          jumlah: quantityToRestore,
+          keterangan: `Stok Masuk - Pengembalian Order: ${item.item_name} (${orderQty} unit)`,
+          user_id: null
+        });
+
+        console.log(`✅ Successfully restored stock for material ${(material as any).nama}: ${quantityToRestore} units (via bahan_id)`);
+      } else if (!materialsProcessed && !(product as any).bahan_id) {
+        console.log(`⚠️ No material mapping found for product: ${(product as any).nama} (no product_materials and no bahan_id)`);
       }
     }
-    
+
     console.log('Material stock restoration completed successfully');
   } catch (error) {
     console.error('Error in restoreMaterialStock:', error);
@@ -258,23 +340,38 @@ const syncFallbackCounter = (orderNumber: string) => {
 };
 
 // Fallback function for client-side order number generation
-// Used when database function is not available
-// Uses incremental counter instead of random numbers
-export const generateOrderNumberFallback = (): string => {
-  // Increment counter
-  fallbackCounter++;
-
-  // If counter exceeds 999999, reset to 1
-  if (fallbackCounter > 999999) {
-    fallbackCounter = 1;
+// Preview-only: does NOT advance the counter. Call commitOrderNumber() after order is saved.
+export const generateOrderNumberFallback = async (): Promise<string> => {
+  // Always re-query the DB to get the true current max
+  try {
+    await databaseService.initialize();
+    const orders = await databaseService.query<any>('orders');
+    let maxOrderValue = 0;
+    for (const order of orders) {
+      const rawOrderNumber = order?.order_number ?? order?.orderNumber;
+      if (typeof rawOrderNumber === 'string') {
+        const match = rawOrderNumber.match(/ORD(\d{6})/);
+        if (match) {
+          const numericValue = parseInt(match[1], 10);
+          if (!Number.isNaN(numericValue) && numericValue > maxOrderValue) {
+            maxOrderValue = numericValue;
+          }
+        }
+      }
+    }
+    const nextValue = Math.max(maxOrderValue, fallbackCounter) + 1;
+    return formatOrderNumber(nextValue);
+  } catch {
+    // If DB is unavailable, increment preview counter (less accurate but usable)
+    fallbackCounter++;
+    return formatOrderNumber(fallbackCounter);
   }
+};
 
-  const formattedNumber = formatOrderNumber(fallbackCounter);
-
-  console.warn('⚠️ FALLBACK: Using client-side order number generation');
-  console.log('📊 Fallback counter:', fallbackCounter);
-
-  return formattedNumber;
+// Call this ONLY after an order has been successfully saved to commit the sequence number.
+// This prevents cancelled orders from consuming sequence numbers.
+export const commitOrderNumber = (orderNumber: string): void => {
+  syncFallbackCounter(orderNumber);
 };
 
 const generateOrderNumberLocal = async (): Promise<string> => {
@@ -297,14 +394,14 @@ const generateOrderNumberLocal = async (): Promise<string> => {
       }
     }
 
-    const nextValue = maxOrderValue + 1;
-    fallbackCounter = nextValue;
+    // Use fallbackCounter as floor but do NOT update it here — only commit on save
+    const nextValue = Math.max(maxOrderValue, fallbackCounter) + 1;
 
     const formattedNumber = formatOrderNumber(nextValue);
-    console.log('✅ Order number generated from local database:', formattedNumber);
+    console.log('✅ Order number generated from local database (preview):', formattedNumber);
     return formattedNumber;
   } catch (error) {
-    console.warn('⚠️ Could not generate order number from local database, using fallback counter', error);
+    console.warn('⚠️ Could not generate order number from local database, using fallback', error);
     return generateOrderNumberFallback();
   }
 };
@@ -319,7 +416,7 @@ export const initializeFallbackCounter = async () => {
       .order('created_at', { ascending: false })
       .limit(1)
       .single();
-    
+
     if (data && data.order_number) {
       // Extract number from ORD000000 format
       const match = data.order_number.match(/ORD(\d{6})/);
@@ -341,7 +438,8 @@ export const calculateOrderTotal = (
   biayaLain?: number,
   discount?: number,
   ppn?: number,
-  taxChecked?: boolean
+  taxChecked?: boolean,
+  discountType?: 'percent' | 'nominal'
 ) => {
   let itemsTotal = items.reduce((sum, item) => sum + Number(item.subTotal || 0), 0);
   let total = itemsTotal;
@@ -355,7 +453,11 @@ export const calculateOrderTotal = (
 
   let discountAmount = 0;
   if (typeof discount !== 'undefined' && Number(discount) > 0) {
-    discountAmount = total * (Number(discount) / 100);
+    if (discountType === 'nominal') {
+      discountAmount = Number(discount);
+    } else {
+      discountAmount = total * (Number(discount) / 100);
+    }
     total -= discountAmount;
   }
 
@@ -366,8 +468,8 @@ export const calculateOrderTotal = (
     total += taxAmount;
   }
 
-  // Terapkan pembulatan custom pada total
-  total = customRounding(total);
+  // Bulatkan ke integer untuk mata uang IDR (tidak ada sen)
+  total = Math.round(total);
 
   return {
     subtotal: itemsTotal,
@@ -379,17 +481,12 @@ export const calculateOrderTotal = (
 
 export const findExistingOrder = async (orderNumber: string) => {
   try {
-    const { data, error } = await supabase
-      .from('orders')
-      .select('*')
-      .eq('order_number', orderNumber)
-      .single();
+    const orders = await databaseService.query('orders', {
+      where: { order_number: orderNumber },
+      limit: 1
+    });
 
-    if (error && error.code !== 'PGRST116') { // PGRST116 is "not found" error
-      throw error;
-    }
-
-    return data;
+    return orders && orders.length > 0 ? orders[0] : null;
   } catch (error) {
     console.error('Error finding existing order:', error);
     return null;
@@ -399,25 +496,37 @@ export const findExistingOrder = async (orderNumber: string) => {
 export const updateExistingOrder = async (orderId: number, orderData: any) => {
   try {
     console.log('Updating existing order with ID:', orderId, 'Data:', orderData);
-    
+
     const { items, ...orderFields } = orderData;
-    
-    // Get current order status before update
-    const { data: currentOrder } = await supabase
-      .from('orders')
-      .select('status_id')
-      .eq('id', orderId)
-      .single();
-    
-    const oldStatus = currentOrder?.status_id;
-    
+
+    // Get current order status and status name before update
+    const currentOrders = await databaseService.query('orders', {
+      where: { id: orderId },
+      limit: 1
+    });
+
+    const currentOrder = currentOrders && currentOrders.length > 0 ? currentOrders[0] : null;
+    const oldStatus = (currentOrder as any)?.status_id;
+
+    // Get old status name
+    let oldStatusName = null;
+    if (oldStatus) {
+      const oldStatusData = await databaseService.query('order_statuses', {
+        where: { id: oldStatus },
+        limit: 1
+      });
+      oldStatusName = oldStatusData && oldStatusData.length > 0 ? (oldStatusData[0] as any).name : null;
+    }
+
     // Calculate totals
     const totals = calculateOrderTotal(
       items,
       parseFloat(orderFields.jasaDesain) || 0,
       parseFloat(orderFields.biayaLain) || 0,
       orderFields.discount || 0,
-      orderFields.ppn || 10
+      orderFields.ppn || 10,
+      orderFields.taxChecked,
+      orderFields.discount_type || 'percent'
     );
 
     console.log('Calculated totals for update:', totals);
@@ -436,6 +545,7 @@ export const updateExistingOrder = async (orderId: number, orderData: any) => {
       biaya_lain: parseFloat(orderFields.biayaLain) || 0,
       sub_total: totals.subtotal,
       discount: orderFields.discount || 0,
+      discount_type: orderFields.discount_type || 'percent',
       ppn: orderFields.ppn || 10,
       total_amount: totals.total,
       payment_type: orderFields.paymentType || null,
@@ -449,52 +559,55 @@ export const updateExistingOrder = async (orderId: number, orderData: any) => {
     console.log('Prepared order data for update:', order);
 
     // Update order
-    const { data: updatedOrder, error: orderError } = await supabase
-      .from('orders')
-      .update(order)
-      .eq('id', orderId)
-      .select()
-      .single();
+    const updatedOrder = await databaseService.update('orders', orderId.toString(), order);
 
-    if (orderError) {
-      console.error('Error updating order:', orderError);
-      throw orderError;
+    if (!updatedOrder) {
+      throw new Error('Failed to update order');
     }
 
     console.log('Order updated successfully:', updatedOrder);
 
-    // Get existing order items before deleting them (for stock restoration)
-    const { data: existingItems, error: fetchExistingError } = await supabase
-      .from('order_items')
-      .select('*')
-      .eq('order_id', orderId);
+    // Get existing order items before deleting them
+    const existingItems = await databaseService.query('order_items', {
+      where: { order_id: orderId }
+    });
 
-    if (fetchExistingError) {
-      console.error('Error fetching existing order items:', fetchExistingError);
-      throw fetchExistingError;
+    // Get new status name
+    let newStatusName = null;
+    if (orderFields.status_id) {
+      const newStatusData = await databaseService.query('order_statuses', {
+        where: { id: orderFields.status_id },
+        limit: 1
+      });
+      newStatusName = newStatusData && newStatusData.length > 0 ? (newStatusData[0] as any).name : null;
     }
 
-    // Restore material stock for existing items
-    if (existingItems && existingItems.length > 0) {
-      console.log('Restoring material stock for existing items:', existingItems);
+    // Check if old status was production status (support multiple variations)
+    const productionStatuses = ['proses cetak', 'processing', 'done', 'completed', 'selesai'];
+    const wasProductionStatus = oldStatusName ?
+      productionStatuses.includes(oldStatusName.toLowerCase()) : false;
+    const isProductionStatus = newStatusName ?
+      productionStatuses.includes(newStatusName.toLowerCase()) : false;
+
+    console.log('Status change:', { oldStatusName, newStatusName, wasProductionStatus, isProductionStatus });
+
+    // Restore material stock if moving away from production status
+    if (wasProductionStatus && !isProductionStatus && existingItems && existingItems.length > 0) {
+      console.log('Moving away from production status, restoring material stock for existing items:', existingItems);
       await restoreMaterialStock(existingItems);
     }
 
     // Delete existing order items first
-    const { error: deleteItemsError } = await supabase
-      .from('order_items')
-      .delete()
-      .eq('order_id', orderId);
-
-    if (deleteItemsError) {
-      console.error('Error deleting existing order items:', deleteItemsError);
-      throw deleteItemsError;
+    if (existingItems && existingItems.length > 0) {
+      for (const item of existingItems) {
+        await databaseService.delete('order_items', (item as any).id);
+      }
     }
 
     // Save new order items if any
     if (items && items.length > 0) {
       console.log('Saving updated order items:', items);
-      
+
       const orderItems = items.map((item: any) => ({
         order_id: orderId,
         item_id: item.id || null,
@@ -509,21 +622,27 @@ export const updateExistingOrder = async (orderId: number, orderData: any) => {
 
       console.log('Prepared order items for update:', orderItems);
 
-      const { error: itemsError } = await supabase
-        .from('order_items')
-        .insert(orderItems);
-
-      if (itemsError) {
-        console.error('Error saving updated order items:', itemsError);
-        throw itemsError;
+      // Save order items one by one
+      for (const orderItem of orderItems) {
+        await databaseService.create('order_items', orderItem);
       }
 
       console.log('Order items updated successfully');
     }
 
-    // Reduce material stock for new items after updating order
-    if (items && items.length > 0) {
+    // Reduce material stock ONLY if status is now Proses Cetak or Done
+    // AND it wasn't before (to avoid double deduction)
+    console.log('🔍 Checking status change for material stock adjustment...');
+    console.log('   wasProductionStatus:', wasProductionStatus);
+    console.log('   isProductionStatus:', isProductionStatus);
+
+    if (!wasProductionStatus && isProductionStatus && items && items.length > 0) {
+      console.log('✅ Status changed to production status, reducing material stock:', items);
       await reduceMaterialStock(items);
+      console.log('✅ Material stock reduction completed');
+    } else {
+      console.log('ℹ️ No material stock reduction needed');
+      console.log('   Reason: wasProduction =', wasProductionStatus, ', isProduction =', isProductionStatus, ', items =', items?.length || 0);
     }
 
     // Create notification for order update
@@ -556,9 +675,9 @@ export const updateExistingOrder = async (orderId: number, orderData: any) => {
 export const createNewOrder = async (orderData: any) => {
   try {
     console.log('Creating new order with data:', orderData);
-    
+
     const { items, ...orderFields } = orderData;
-    
+
     // Calculate totals
     const totals = calculateOrderTotal(
       items,
@@ -600,15 +719,10 @@ export const createNewOrder = async (orderData: any) => {
     console.log('Prepared order data for database:', order);
 
     // Save order
-    const { data: savedOrder, error: orderError } = await supabase
-      .from('orders')
-      .insert(order)
-      .select()
-      .single();
+    const savedOrder = await databaseService.create('orders', order);
 
-    if (orderError) {
-      console.error('Error saving order:', orderError);
-      throw orderError;
+    if (!savedOrder) {
+      throw new Error('Failed to save order');
     }
 
     console.log('Order saved successfully:', savedOrder);
@@ -616,9 +730,9 @@ export const createNewOrder = async (orderData: any) => {
     // Save order items if any
     if (items && items.length > 0) {
       console.log('Saving order items:', items);
-      
+
       const orderItems = items.map((item: any) => ({
-        order_id: savedOrder.id,
+        order_id: (savedOrder as any).id,
         item_id: item.id || null,
         bahan: item.bahan || null,
         item_name: item.item,
@@ -631,27 +745,47 @@ export const createNewOrder = async (orderData: any) => {
 
       console.log('Prepared order items for database:', orderItems);
 
-      const { error: itemsError } = await supabase
-        .from('order_items')
-        .insert(orderItems);
-
-      if (itemsError) {
-        console.error('Error saving order items:', itemsError);
-        throw itemsError;
+      // Save order items one by one or in batch
+      for (const orderItem of orderItems) {
+        await databaseService.create('order_items', orderItem);
       }
 
       console.log('Order items saved successfully');
     }
 
-    // Reduce material stock after creating new order
-    if (items && items.length > 0) {
+    // Reduce material stock ONLY if initial status is Proses Cetak or Done
+    console.log('🔍 Checking order status for material stock reduction...');
+    console.log('   status_id:', orderFields.status_id);
+
+    let initialStatusName = null;
+    if (orderFields.status_id) {
+      const statusData = await databaseService.query('order_statuses', {
+        where: { id: orderFields.status_id },
+        limit: 1
+      });
+      console.log('   statusData from DB:', statusData);
+      initialStatusName = statusData && statusData.length > 0 ? (statusData[0] as any).name : null;
+      console.log('   initialStatusName:', initialStatusName);
+    }
+    // Check if status is production status (support multiple variations)
+    const productionStatuses = ['proses cetak', 'processing', 'done', 'completed', 'selesai'];
+    const isProductionStatus = initialStatusName ?
+      productionStatuses.includes(initialStatusName.toLowerCase()) : false;
+    console.log('   isProductionStatus:', isProductionStatus);
+
+    if (isProductionStatus && items && items.length > 0) {
+      console.log('✅ New order created with production status, reducing material stock:', items);
       await reduceMaterialStock(items);
+      console.log('✅ Material stock reduction completed');
+    } else {
+      console.log('ℹ️ New order created with non-production status, stock will be reduced when status changes to Proses Cetak or Done');
+      console.log('   Reason: isProductionStatus =', isProductionStatus, ', items.length =', items?.length || 0);
     }
 
     // Create notification for new order
     if (orderFields.employee_id) {
       await NotificationService.createOrderCreatedNotification(
-        savedOrder.id.toString(),
+        ((savedOrder as any).id || '').toString(),
         orderFields.employee_id
       );
     }
@@ -666,13 +800,13 @@ export const createNewOrder = async (orderData: any) => {
 export const saveOrderToDatabase = async (orderData: any) => {
   try {
     console.log('Starting order save/update process with data:', orderData);
-    
+
     // Check if order with this number already exists
     const existingOrder = await findExistingOrder(orderData.orderNumber);
-    
+
     if (existingOrder) {
       console.log('Found existing order, updating:', existingOrder);
-      return await updateExistingOrder(existingOrder.id, orderData);
+      return await updateExistingOrder((existingOrder as any).id, orderData);
     } else {
       console.log('No existing order found, creating new one');
       return await createNewOrder(orderData);
@@ -692,7 +826,22 @@ export const fetchNextOrderNumber = async (): Promise<string> => {
 export const deleteOrder = async (orderId: number, employeeId: string) => {
   try {
     console.log('Deleting order with ID:', orderId);
-    
+
+    // Get order with status before deletion
+    const { data: orderToDelete, error: orderFetchError } = await supabase
+      .from('orders')
+      .select('status_id, order_statuses(name)')
+      .eq('id', orderId)
+      .single();
+
+    if (orderFetchError) {
+      console.error('Error fetching order for deletion:', orderFetchError);
+      throw orderFetchError;
+    }
+
+    const statusName = (orderToDelete as any)?.order_statuses?.name;
+    const wasProductionStatus = statusName === 'Proses Cetak' || statusName === 'Done';
+
     // Get order items before deletion for stock restoration
     const { data: orderItems, error: fetchError } = await supabase
       .from('order_items')
@@ -704,10 +853,12 @@ export const deleteOrder = async (orderId: number, employeeId: string) => {
       throw fetchError;
     }
 
-    // Restore material stock for order items
-    if (orderItems && orderItems.length > 0) {
-      console.log('Restoring material stock for deleted order items:', orderItems);
+    // Restore material stock ONLY if order had production status
+    if (wasProductionStatus && orderItems && orderItems.length > 0) {
+      console.log('Order had production status, restoring material stock for deleted order items:', orderItems);
       await restoreMaterialStock(orderItems);
+    } else {
+      console.log('Order did not have production status, no stock restoration needed');
     }
 
     // Delete order items first

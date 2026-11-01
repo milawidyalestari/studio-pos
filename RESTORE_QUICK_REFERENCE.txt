@@ -1,0 +1,146 @@
+╔════════════════════════════════════════════════════════════════════════════╗
+║                  RESTORE BACKUP - QUICK REFERENCE                          ║
+║                      (full_backup.sql ke PostgreSQL)                        ║
+╚════════════════════════════════════════════════════════════════════════════╝
+
+📍 LOKASI FILE BACKUP:
+   c:\Main Folder\Downloads\studio-post\studio-pos\database\full_backup.sql
+
+═══════════════════════════════════════════════════════════════════════════════
+
+🚀 CARA TERCEPAT (3 Command):
+
+   1. Buat database baru:
+      psql -U postgres -c "CREATE DATABASE studio_pos_new;"
+
+   2. Restore backup:
+      psql -U postgres -d studio_pos_new < full_backup.sql
+
+   3. Verifikasi:
+      psql -U postgres -d studio_pos_new -c "\dt"
+
+═══════════════════════════════════════════════════════════════════════════════
+
+📋 LANGKAH DETAIL:
+
+   STEP 1: Buka Command Prompt
+   ────────────────────────────
+   - Windows: Tekan Win+R, ketik "cmd", tekan Enter
+   - Linux: Buka Terminal
+   - Mac: Buka Terminal
+
+   STEP 2: Navigasi ke folder backup
+   ──────────────────────────────────
+   cd "c:\Main Folder\Downloads\studio-post\studio-pos\database"
+
+   STEP 3: Buat database baru
+   ──────────────────────────
+   psql -U postgres -c "CREATE DATABASE studio_pos_new;"
+
+   STEP 4: Restore backup
+   ──────────────────────
+   psql -U postgres -d studio_pos_new < full_backup.sql
+
+   STEP 5: Tunggu selesai
+   ─────────────────────
+   (Akan muncul banyak output, tunggu sampai selesai)
+
+   STEP 6: Verifikasi
+   ─────────────────
+   psql -U postgres -d studio_pos_new -c "\dt"
+
+═══════════════════════════════════════════════════════════════════════════════
+
+✅ JIKA BERHASIL, OUTPUT AKAN MENUNJUKKAN:
+
+   List of relations
+   Schema |        Name         | Type  | Owner
+   -------+---------------------+-------+--------
+   public | cashier_transaction | table | postgres
+   public | categories          | table | postgres
+   public | customers           | table | postgres
+   ...
+   (25 rows)
+
+═══════════════════════════════════════════════════════════════════════════════
+
+❌ JIKA ERROR:
+
+   Error: "database "studio_pos" already exists"
+   → Gunakan nama database berbeda: studio_pos_new, studio_pos_backup, dll
+   → Atau drop database lama: psql -U postgres -c "DROP DATABASE studio_pos;"
+
+   Error: "connection refused"
+   → PostgreSQL tidak running
+   → Restart: net start postgresql-x64-15 (Windows)
+
+   Error: "permission denied"
+   → File backup tidak readable
+   → Cek permissions: icacls full_backup.sql /grant Everyone:F
+
+   Error: "role "postgres" does not exist"
+   → Gunakan username yang ada
+   → Atau edit file backup, ganti owner
+
+═══════════════════════════════════════════════════════════════════════════════
+
+🔄 ALTERNATIVE: RESTORE KE DATABASE EXISTING (HATI-HATI!)
+
+   1. Drop database lama:
+      psql -U postgres -c "DROP DATABASE IF EXISTS studio_pos;"
+
+   2. Buat database baru:
+      psql -U postgres -c "CREATE DATABASE studio_pos;"
+
+   3. Restore backup:
+      psql -U postgres -d studio_pos < full_backup.sql
+
+   ⚠️  PERINGATAN: Metode ini akan MENGHAPUS semua data di database lama!
+
+═══════════════════════════════════════════════════════════════════════════════
+
+🔐 JIKA PERLU PASSWORD:
+
+   psql -U postgres -W -d studio_pos_new < full_backup.sql
+
+   (Akan muncul prompt: "Password for user postgres:")
+   (Ketik password, tekan Enter)
+
+═══════════════════════════════════════════════════════════════════════════════
+
+📊 VERIFIKASI LENGKAP:
+
+   1. Cek database ada:
+      psql -U postgres -l | grep studio_pos
+
+   2. Cek tabel ada:
+      psql -U postgres -d studio_pos_new -c "\dt"
+
+   3. Cek jumlah tabel (harus 25):
+      psql -U postgres -d studio_pos_new -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public';"
+
+   4. Cek data ada:
+      psql -U postgres -d studio_pos_new -c "SELECT COUNT(*) FROM orders;"
+
+═══════════════════════════════════════════════════════════════════════════════
+
+🎯 SETELAH RESTORE BERHASIL:
+
+   1. Update .env file:
+      DB_NAME=studio_pos_new
+
+   2. Restart aplikasi:
+      npm run electron:start
+
+   3. Cek console log:
+      Seharusnya muncul: "✅ Connected to PostgreSQL database"
+
+═══════════════════════════════════════════════════════════════════════════════
+
+📞 BANTUAN:
+
+   Lihat file: RESTORE_BACKUP_GUIDE.md (dokumentasi lengkap)
+
+═══════════════════════════════════════════════════════════════════════════════
+
+Generated: 2025-11-08

@@ -24,8 +24,8 @@ export const useOrders = () => {
         orderBy: { column: 'created_at', direction: 'desc' }
       });
     },
-    refetchInterval: dbInfo?.type === 'supabase' ? 3000 : false, // Only poll for Supabase
-    refetchOnWindowFocus: dbInfo?.type === 'supabase', // Only refetch on focus for Supabase
+    refetchInterval: false, // No polling - data updated via mutations
+    refetchOnWindowFocus: false, // No refetch on focus - use manual refetch if needed
     enabled: !!dbInfo, // Only run when database info is available
   });
 

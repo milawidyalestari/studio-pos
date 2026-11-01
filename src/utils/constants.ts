@@ -1,8 +1,8 @@
 
 export const APP_CONFIG = {
   APP_NAME: 'Azuro',
-  VERSION: '1.0.0',
-  COMPANY_NAME: 'Digital Print Control',
+  VERSION: '2.0.5',
+  COMPANY_NAME: 'Cana',
 } as const;
 
 export const ROUTES = {
@@ -21,7 +21,7 @@ export const ORDER_STATUS = {
   DESIGN: 'Design',
   CEK_FILE: 'Cek File',
   KONFIRMASI: 'Konfirmasi',
-  EXPORT: 'Export',
+  EXPORT: 'Menunggu Pembayaran',
   DONE: 'Done',
   PROSES_CETAK: 'Proses Cetak',
 } as const;

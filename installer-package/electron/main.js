@@ -264,17 +264,51 @@ const setupIpcHandlers = () => {
     }
   });
 
+  // Helper function to clean data values
+  const cleanDataValue = (value) => {
+    // Convert string "null" to actual null
+    if (value === 'null' || value === 'NULL') {
+      return null;
+    }
+    return value;
+  };
+
+  // Helper function to filter null UUIDs
+  const filterNullUUIDs = (data) => {
+    const cleaned = {};
+    for (const [key, value] of Object.entries(data)) {
+      const cleanedValue = cleanDataValue(value);
+      // Skip null values for UUID columns (id and foreign keys)
+      if (cleanedValue === null && (key === 'id' || key.endsWith('_id'))) {
+        continue;
+      }
+      cleaned[key] = cleanedValue;
+    }
+    return cleaned;
+  };
+
   // Create record
   ipcMain.handle('database:create', async (event, { table, data }) => {
     try {
       if (!dbPool) throw new Error('Database not initialized');
       
-      const columns = Object.keys(data);
-      const values = Object.values(data);
+      // Clean the data to remove null UUIDs
+      const cleanedData = filterNullUUIDs(data);
+      
+      const columns = Object.keys(cleanedData);
+      const values = Object.values(cleanedData);
+      
+      if (columns.length === 0) {
+        throw new Error('No valid data to insert after cleaning');
+      }
+      
       const placeholders = values.map((_, index) => `$${index + 1}`);
       
+      // Quote column names to avoid SQL syntax errors with reserved words
+      const quotedColumns = columns.map(col => `"${col}"`).join(', ');
+      
       const query = `
-        INSERT INTO ${table} (${columns.join(', ')}) 
+        INSERT INTO ${table} (${quotedColumns}) 
         VALUES (${placeholders.join(', ')}) 
         RETURNING *
       `;

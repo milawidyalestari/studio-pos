@@ -259,7 +259,25 @@ export const DatabaseSetupWizard: React.FC<DatabaseSetupWizardProps> = ({
         };
         localStorage.setItem('database_config', JSON.stringify(finalConfig));
         
-        console.log('✅ Database configuration saved:', finalConfig);
+        console.log('✅ Database configuration saved to localStorage:', finalConfig);
+        
+        // Save to Electron secure storage for persistence
+        if ((window as any).electronAPI?.db?.saveConfig) {
+          const secureConfig = {
+            host: dbConfig.host,
+            port: parseInt(dbConfig.port.toString()),
+            database: dbConfig.database,
+            user: dbConfig.username,
+            password: dbConfig.password
+          };
+          
+          const saveResult = await (window as any).electronAPI.db.saveConfig(secureConfig);
+          if (saveResult.success) {
+            console.log('✅ Database configuration saved to secure storage');
+          } else {
+            console.warn('⚠️ Failed to save to secure storage:', saveResult.error);
+          }
+        }
         
         // Reinitialize database service with new config
         const { databaseService } = await import('@/services/databaseService');

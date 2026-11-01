@@ -3,7 +3,11 @@
 // New pricing should use productPricing.ts with actual database products
 
 export const formatCurrency = (amount: number): string => {
-  return `IDR ${amount.toLocaleString('id-ID')}`;
+  // Format dengan pemisah ribuan (titik) tanpa desimal
+  return `Rp ${Math.round(amount).toLocaleString('id-ID', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0
+  })}`;
 };
 
 // Deprecated: Use productPricing.ts instead

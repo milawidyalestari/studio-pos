@@ -232,14 +232,21 @@ const MasterData = () => {
       // Update relasi product_materials dengan quantity_per_unit
       if (productId && Array.isArray(materialData)) {
         console.log('Processing materialData:', materialData);
-        // Delete old relations
-        const oldRelations = await databaseService.query('product_materials', {
-          where: { product_id: productId }
-        });
-        for (const rel of oldRelations) {
-          await databaseService.delete('product_materials', (rel as any).id);
+        // Delete old relations using native PostgreSQL through Electron IPC
+        try {
+          if (window.electronAPI?.database?.deleteWhere) {
+            const result = await window.electronAPI.database.deleteWhere(
+              'product_materials',
+              { product_id: productId }
+            );
+            console.log('Deleted old product_materials relations:', result);
+          }
+        } catch (err) {
+          console.error('Error in delete operation:', err);
+          throw err; // Stop if delete fails
         }
-        console.log('Deleted old product_materials relations');
+        
+        // Insert new relations only if there's material data
         if (materialData.length > 0) {
           const inserts = materialData.map((item: any) => ({
             product_id: productId,
@@ -247,8 +254,44 @@ const MasterData = () => {
             quantity_per_unit: item.quantity_per_unit > 0 ? item.quantity_per_unit : 1
           }));
           console.log('Inserting new product_materials relations:', inserts);
+          
+          // Insert one by one with error handling
           for (const insert of inserts) {
-            await databaseService.create('product_materials', insert as any);
+            try {
+              await databaseService.create('product_materials', insert as any);
+            } catch (insertErr: any) {
+              // If duplicate key error, try to update instead
+              if (insertErr.message?.includes('duplicate key')) {
+                console.log('Duplicate found, attempting upsert for:', insert);
+                // Delete specific relation and retry
+                if (window.electronAPI?.database?.deleteWhere) {
+                  await window.electronAPI.database.deleteWhere(
+                    'product_materials',
+                    { 
+                      product_id: insert.product_id,
+                      material_id: insert.material_id
+                    }
+                  );
+                  // Retry insert
+                  await databaseService.create('product_materials', insert as any);
+                } else {
+                  // Fallback: Find and delete the duplicate
+                  const duplicates = await databaseService.query('product_materials', {
+                    where: { 
+                      product_id: insert.product_id,
+                      material_id: insert.material_id
+                    }
+                  });
+                  if (duplicates.length > 0) {
+                    await databaseService.delete('product_materials', (duplicates[0] as any).id);
+                    // Retry insert
+                    await databaseService.create('product_materials', insert as any);
+                  }
+                }
+              } else {
+                throw insertErr;
+              }
+            }
           }
           console.log('Successfully inserted product_materials relations');
         }
@@ -517,6 +560,18 @@ const MasterData = () => {
       
       if (overlayConfig.type === 'categories') {
         console.log('Creating database category:', item);
+        
+        // Check if code already exists
+        const existingCategory = dbCategories?.find(cat => cat.code === item.code);
+        if (existingCategory) {
+          toast({
+            title: "Gagal",
+            description: `Kode "${item.code}" sudah digunakan. Gunakan kode yang berbeda.`,
+            variant: "destructive",
+          });
+          return;
+        }
+        
         await createDbCategoryMutation.mutateAsync({
           code: item.code as string,
           group_name: item.group_name as string,
@@ -528,6 +583,18 @@ const MasterData = () => {
         });
       } else if (overlayConfig.type === 'groups') {
         console.log('Creating group:', item);
+        
+        // Check if code already exists
+        const existingGroup = groups?.find(grp => grp.code === item.code);
+        if (existingGroup) {
+          toast({
+            title: "Gagal",
+            description: `Kode "${item.code}" sudah digunakan. Gunakan kode yang berbeda.`,
+            variant: "destructive",
+          });
+          return;
+        }
+        
         await createGroupMutation.mutateAsync({
           code: item.code as string,
           name: item.name as string
@@ -538,6 +605,18 @@ const MasterData = () => {
         });
       } else if (overlayConfig.type === 'units') {
         console.log('Creating unit:', item);
+        
+        // Check if code already exists
+        const existingUnit = units?.find(unit => unit.code === item.code);
+        if (existingUnit) {
+          toast({
+            title: "Gagal",
+            description: `Kode "${item.code}" sudah digunakan. Gunakan kode yang berbeda.`,
+            variant: "destructive",
+          });
+          return;
+        }
+        
         await createUnitMutation.mutateAsync({
           code: item.code as string,
           name: item.name as string
@@ -548,10 +627,23 @@ const MasterData = () => {
         });
       } else if (overlayConfig.type === 'payments') {
         console.log('Creating payment type:', item);
+        
+        // Check if code already exists
+        const existingPayment = paymentTypes?.find(pt => pt.code === item.code);
+        if (existingPayment) {
+          toast({
+            title: "Gagal",
+            description: `Kode "${item.code}" sudah digunakan. Gunakan kode yang berbeda.`,
+            variant: "destructive",
+          });
+          return;
+        }
+        
         await createPaymentTypeMutation.mutateAsync({
           code: item.code as string,
           type: item.type as string,
-          payment_method: item.payment_method as string
+          payment_method: item.payment_method as string,
+          account_id: item.account_id as string | undefined
         });
         toast({
           title: "Berhasil",
@@ -644,7 +736,9 @@ const MasterData = () => {
             }));
           }
         } else if (overlayConfig.type === 'payments') {
-          const { data: freshPayments } = await supabase.from('payment_types').select('*').order('code');
+          const freshPayments = await databaseService.query<{ id: string, code: string, type: string, payment_method: string, account_id?: string }>('payment_types', {
+            orderBy: { column: 'code', direction: 'asc' }
+          });
           if (freshPayments) {
             setOverlayConfig(prev => ({
               ...prev,
@@ -653,7 +747,11 @@ const MasterData = () => {
                 kode: payment.code,
                 code: payment.code,
                 type: payment.type,
-                payment_method: payment.payment_method
+                payment_method: payment.payment_method,
+                account_id: payment.account_id,
+                account_name: payment.account_id ? 
+                  chartOfAccounts.chartOfAccounts.find(acc => acc.id === payment.account_id)?.account_name || 'Tidak dipilih' : 
+                  'Tidak dipilih'
               }))
             }));
           }
@@ -727,7 +825,8 @@ const MasterData = () => {
           id: item.id!,
           code: item.code as string,
           type: item.type as string,
-          payment_method: item.payment_method as string
+          payment_method: item.payment_method as string,
+          account_id: item.account_id as string | undefined
         });
         toast({
           title: "Berhasil",
@@ -783,7 +882,9 @@ const MasterData = () => {
             }));
           }
         } else if (overlayConfig.type === 'payments') {
-          const { data: freshPayments } = await supabase.from('payment_types').select('*').order('code');
+          const freshPayments = await databaseService.query<{ id: string, code: string, type: string, payment_method: string, account_id?: string }>('payment_types', {
+            orderBy: { column: 'code', direction: 'asc' }
+          });
           if (freshPayments) {
             setOverlayConfig(prev => ({
               ...prev,
@@ -792,7 +893,11 @@ const MasterData = () => {
                 kode: payment.code,
                 code: payment.code,
                 type: payment.type,
-                payment_method: payment.payment_method
+                payment_method: payment.payment_method,
+                account_id: payment.account_id,
+                account_name: payment.account_id ? 
+                  chartOfAccounts.chartOfAccounts.find(acc => acc.id === payment.account_id)?.account_name || 'Tidak dipilih' : 
+                  'Tidak dipilih'
               }))
             }));
           }
@@ -925,7 +1030,9 @@ const MasterData = () => {
             }));
           }
         } else if (overlayConfig.type === 'payments') {
-          const { data: freshPayments } = await supabase.from('payment_types').select('*').order('code');
+          const freshPayments = await databaseService.query<{ id: string, code: string, type: string, payment_method: string, account_id?: string }>('payment_types', {
+            orderBy: { column: 'code', direction: 'asc' }
+          });
           if (freshPayments) {
             setOverlayConfig(prev => ({
               ...prev,
@@ -934,7 +1041,11 @@ const MasterData = () => {
                 kode: payment.code,
                 code: payment.code,
                 type: payment.type,
-                payment_method: payment.payment_method
+                payment_method: payment.payment_method,
+                account_id: payment.account_id,
+                account_name: payment.account_id ? 
+                  chartOfAccounts.chartOfAccounts.find(acc => acc.id === payment.account_id)?.account_name || 'Tidak dipilih' : 
+                  'Tidak dipilih'
               }))
             }));
           }

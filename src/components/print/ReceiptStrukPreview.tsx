@@ -102,9 +102,9 @@ export const ReceiptStrukPreview: React.FC<ReceiptStrukPreviewProps> = ({
             )}
             <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}>
               <span>
-                {item.quantity} PCS x {item.unitPrice ? item.unitPrice.toLocaleString('id-ID') : (item.subTotal / item.quantity).toLocaleString('id-ID')}
+                {item.quantity} PCS x Rp {item.unitPrice ? item.unitPrice.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) : (item.subTotal / item.quantity).toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
               </span>
-              <span>{item.subTotal.toLocaleString('id-ID')}</span>
+              <span>Rp {item.subTotal.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
             </div>
             {item.bahan && (
               <div style={{ fontSize: 12 }}>Bhn.: {item.bahan}</div>
@@ -119,15 +119,15 @@ export const ReceiptStrukPreview: React.FC<ReceiptStrukPreviewProps> = ({
       {/* Ringkasan */}
       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
         <span>Total Order</span>
-        <span>Rp. {total.toLocaleString('id-ID')}</span>
+        <span>Rp {total.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
         <span>Diskon</span>
-        <span>Rp. {diskon.toLocaleString('id-ID')}</span>
+        <span>Rp {diskon.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
         <span>Piutang</span>
-        <span>Rp. {piutang.toLocaleString('id-ID')}</span>
+        <span>Rp {piutang.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
       </div>
       <div className="text-center" style={{ letterSpacing: 2, fontSize: 18, margin: '2px 0' }}>------------------------------------</div>
       {/* Pelanggan & Kasir */}

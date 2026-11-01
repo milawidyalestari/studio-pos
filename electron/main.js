@@ -3,6 +3,17 @@ const path = require('path');
 const { spawn } = require('child_process');
 const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
 
+// Single instance lock - must run before any startup work (config loading, DB init, windows).
+// A second process would share userData but cannot open Chromium's locked localStorage,
+// so its renderer sees no 'database_setup_completed' flag and shows the setup wizard again.
+// The lock is held by the OS for this process and is released automatically on exit or crash.
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+    // Another instance is already running (or still starting up) - it receives
+    // 'second-instance' and focuses itself. Exit immediately without initializing anything.
+    app.exit(0);
+}
+
 // Load environment variables
 require('dotenv').config();
 
@@ -20,7 +31,7 @@ const readFile = promisify(fs.readFile);
 process.env.NODE_ENV = app.isPackaged ? 'production' : (process.env.NODE_ENV || 'development');
 
 // Hide console window on Windows
-if (process.platform === 'win32') {
+if (gotSingleInstanceLock && process.platform === 'win32') {
     // Hide the console window using Windows API
     try {
         const { exec } = require('child_process');
@@ -2169,13 +2180,14 @@ const startViteServer = () => {
 // Create splash screen
 const createSplashScreen = () => {
     splashWindow = new BrowserWindow({
-        width: 500,
-        height: 600,
+        width: 480,
+        height: 270,
         frame: false, // Borderless window
         alwaysOnTop: true,
-        transparent: true, // Transparan agar background terlihat
+        transparent: false,
         resizable: false,
-        backgroundColor: '#00000000', // Background transparan
+        center: true,
+        backgroundColor: '#ffffff', // Sama dengan background splash, mencegah kedipan warna lain
         hasShadow: true, // Ada shadow untuk depth
         skipTaskbar: true, // Don't show in taskbar
         icon: path.join(__dirname, 'assets', 'icon.png'), // Set icon for Windows
@@ -2189,9 +2201,10 @@ const createSplashScreen = () => {
         ...(process.platform === 'win32' && { windowsHide: true }),
     });
 
-    // Load splash screen tanpa background berwarna
-    const splashPath = path.join(__dirname, 'splash-clean.html');
-    splashWindow.loadFile(splashPath);
+    // Load splash screen sederhana (gaya banner seperti Photoshop/Corel)
+    // Versi gelap tersedia di splash-minimal.html (ganti juga backgroundColor ke '#1b1d23')
+    const splashPath = path.join(__dirname, 'splash-minimal-light.html');
+    splashWindow.loadFile(splashPath, { query: { v: app.getVersion() } });
 
     // Show splash screen when ready
     splashWindow.once('ready-to-show', () => {
@@ -2374,8 +2387,29 @@ const createWindow = () => {
     });
 };
 
+// Someone tried to launch the app again while this instance is running (or still loading).
+// Do not create anything new - just bring the existing window to the front.
+app.on('second-instance', () => {
+    if (mainWindow && !mainWindow.isDestroyed() && (mainWindow.isVisible() || mainWindow.isMinimized())) {
+        if (mainWindow.isMinimized()) {
+            mainWindow.restore();
+        }
+        mainWindow.show();
+        mainWindow.focus();
+    } else if (splashWindow && !splashWindow.isDestroyed()) {
+        // Still starting up - keep the current startup going, just surface the splash screen
+        splashWindow.show();
+        splashWindow.focus();
+    }
+});
+
 // App event handlers
 app.whenReady().then(async () => {
+    // Duplicate instance is exiting - never run startup/DB initialization here
+    if (!gotSingleInstanceLock) {
+        return;
+    }
+
     if (isDevelopment) {
         console.log('🚀 Starting Studio POS Electron app...');
     }

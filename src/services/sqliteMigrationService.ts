@@ -140,6 +140,15 @@ export class SQLiteMigrationService {
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       );
 
+      -- Create order_templates table
+      CREATE TABLE IF NOT EXISTS order_templates (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        form_data TEXT NOT NULL,
+        order_list TEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+
       -- Create migrations table
       CREATE TABLE IF NOT EXISTS migrations (
         id TEXT PRIMARY KEY,

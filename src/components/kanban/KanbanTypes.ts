@@ -14,7 +14,7 @@ export interface KanbanBoardProps {
   onOrderClick?: (order: OrderWithItems) => void;
   onEditOrder?: (order: OrderWithItems) => void;
   onDeleteOrder?: (orderId: string) => void;
-  onUpdateOrderStatus?: (orderId: string, newStatus: string) => void;
+  onUpdateOrderStatus?: (orderId: string, newStatus: string, pelunasanAmount?: number, paymentMethodId?: string) => void;
 }
 
 export const DEFAULT_COLUMNS: KanbanColumn[] = [
@@ -22,7 +22,7 @@ export const DEFAULT_COLUMNS: KanbanColumn[] = [
   { id: 'Cek File', title: 'Cek File', status: 'Cek File', color: 'bg-gray-50' },
   { id: 'Revisi', title: 'Revisi', status: 'Revisi', color: 'bg-gray-50' },
   { id: 'Konfirmasi', title: 'Konfirmasi', status: 'Konfirmasi', color: 'bg-gray-50' },
-  { id: 'Export', title: 'Export', status: 'Export', color: 'bg-gray-50' },
+  { id: 'Menunggu Pembayaran', title: 'Menunggu Pembayaran', status: 'Menunggu Pembayaran', color: 'bg-orange-50' },
   { id: 'Proses Cetak', title: 'Proses Cetak', status: 'Proses Cetak', color: 'bg-gray-50' },
   { id: 'Done', title: 'Done', status: 'Done', color: 'bg-gray-50' },
 ];

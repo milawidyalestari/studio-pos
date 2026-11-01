@@ -7,6 +7,36 @@ import type { Database } from '@/integrations/supabase/types';
 type Customer = Database['public']['Tables']['customers']['Row'];
 type CustomerInsert = Database['public']['Tables']['customers']['Insert'];
 
+// Kode customer berikutnya dengan format CUST0001, CUST0002, ...
+export const generateCustomerCode = async (): Promise<string> => {
+  try {
+    // Get existing customers to find the next available code
+    const existingCustomers = await databaseService.query<Customer>('customers', {
+      select: 'kode',
+      orderBy: { column: 'kode', direction: 'desc' },
+      limit: 1
+    });
+
+    let nextNumber = 1;
+    if (existingCustomers.length > 0) {
+      const lastCode = existingCustomers[0].kode;
+      if (lastCode && lastCode.startsWith('CUST')) {
+        const numberPart = lastCode.replace('CUST', '');
+        const lastNumber = parseInt(numberPart, 10);
+        if (!isNaN(lastNumber)) {
+          nextNumber = lastNumber + 1;
+        }
+      }
+    }
+
+    return `CUST${nextNumber.toString().padStart(4, '0')}`;
+  } catch (error) {
+    console.error('Error generating customer code:', error);
+    // Fallback to timestamp-based code if query fails
+    return `CUST${Date.now().toString().slice(-6)}`;
+  }
+};
+
 export const useCustomers = () => {
   const { toast } = useToast();
   const queryClient = useQueryClient();

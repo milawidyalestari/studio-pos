@@ -19,7 +19,7 @@ const AddStockModal: React.FC<AddStockModalProps> = ({ isOpen, onClose, onSucces
   const { toast } = useToast();
   const { data: units = [], isLoading: unitsLoading, error: unitsError } = useUnits();
   const { refetch } = useMaterials();
-  
+
   const [addForm, setAddForm] = useState({
     kode: '',
     nama: '',
@@ -40,20 +40,25 @@ const AddStockModal: React.FC<AddStockModalProps> = ({ isOpen, onClose, onSucces
 
   // Fungsi untuk generate kode otomatis
   const generateKodeBahan = async () => {
-    const { data, error } = await supabase
-      .from('materials')
-      .select('kode')
-      .order('kode', { ascending: false })
-      .limit(1);
-    let nextNumber = 1;
-    if (data && data.length > 0 && data[0].kode) {
-      const match = data[0].kode.match(/^BHN(\d{4})$/);
-      if (match) {
-        nextNumber = parseInt(match[1], 10) + 1;
+    try {
+      const data = await databaseService.query('materials', {
+        orderBy: { column: 'kode', direction: 'desc' },
+        limit: 1,
+      }) as any[];
+      let nextNumber = 1;
+      if (data && data.length > 0 && data[0].kode) {
+        const match = data[0].kode.match(/^BHN(\d{4})$/);
+        if (match) {
+          nextNumber = parseInt(match[1], 10) + 1;
+        }
       }
+      const newKode = `BHN${nextNumber.toString().padStart(4, '0')}`;
+      setAddForm(prev => ({ ...prev, kode: newKode }));
+    } catch (error) {
+      console.error('Error generating kode bahan:', error);
+      // Fallback to a random code if query fails
+      setAddForm(prev => ({ ...prev, kode: `BHN${Date.now().toString().slice(-4)}` }));
     }
-    const newKode = `BHN${nextNumber.toString().padStart(4, '0')}`;
-    setAddForm(prev => ({ ...prev, kode: newKode }));
   };
 
   // Reset form dan generate kode saat modal dibuka
@@ -86,7 +91,7 @@ const AddStockModal: React.FC<AddStockModalProps> = ({ isOpen, onClose, onSucces
         const data = await databaseService.query('categories', {
           select: 'id, category_name'
         });
-        setCategories(data);
+        setCategories(data as { id: string; category_name: string }[]);
       } catch (error) {
         console.error('Error fetching categories:', error);
       }
@@ -108,7 +113,7 @@ const AddStockModal: React.FC<AddStockModalProps> = ({ isOpen, onClose, onSucces
     if (!addForm.kategori) newErrors.kategori = 'Kategori wajib diisi';
     setErrors(newErrors);
     if (Object.keys(newErrors).length > 0) return;
-    
+
     setAddLoading(true);
     const payload = {
       kode: addForm.kode,
@@ -128,9 +133,9 @@ const AddStockModal: React.FC<AddStockModalProps> = ({ isOpen, onClose, onSucces
 
     try {
       const { databaseService } = await import('@/services/databaseService');
-      const inserted = await databaseService.create('materials', payload);
+      const inserted = await databaseService.create('materials', payload) as any;
       setAddLoading(false);
-      
+
       // Catat mutasi stok awal jika ada
       if (payload.stok_awal > 0 && inserted) {
         await databaseService.create('inventory_movements', {
@@ -165,30 +170,30 @@ const AddStockModal: React.FC<AddStockModalProps> = ({ isOpen, onClose, onSucces
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
             <div className="space-y-1">
               <label className="text-sm font-medium">Nama <span className="text-red-500">*</span></label>
-              <Input 
-                value={addForm.nama} 
-                onChange={e => handleAddFormChange('nama', e.target.value)} 
-                className={`h-8${errors.nama ? ' border-red-500' : ''}`} 
-                placeholder="Masukan nama stok" 
+              <Input
+                value={addForm.nama}
+                onChange={e => handleAddFormChange('nama', e.target.value)}
+                className={`h-8${errors.nama ? ' border-red-500' : ''}`}
+                placeholder="Masukan nama stok"
               />
               {errors.nama && <p className="text-red-500 text-xs mt-1">{errors.nama}</p>}
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium">Kode <span className="text-red-500">*</span></label>
-              <Input 
-                value={addForm.kode} 
-                readOnly 
-                className={`h-8 text-gray-400 bg-gray-50`} 
+              <Input
+                value={addForm.kode}
+                readOnly
+                className={`h-8 text-gray-400 bg-gray-50`}
               />
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium">Lebar Maksimum</label>
-              <Input 
-                type="number" 
-                value={addForm.lebar_maksimum} 
-                onChange={e => handleAddFormChange('lebar_maksimum', e.target.value)} 
-                className={`h-8${errors.lebar_maksimum ? ' border-red-500' : ''}`} 
-                placeholder="Maksimum ukuran cetak" 
+              <Input
+                type="number"
+                value={addForm.lebar_maksimum}
+                onChange={e => handleAddFormChange('lebar_maksimum', e.target.value)}
+                className={`h-8${errors.lebar_maksimum ? ' border-red-500' : ''}`}
+                placeholder="Maksimum ukuran cetak"
               />
               {errors.lebar_maksimum && <p className="text-red-500 text-xs mt-1">{errors.lebar_maksimum}</p>}
             </div>
@@ -232,52 +237,52 @@ const AddStockModal: React.FC<AddStockModalProps> = ({ isOpen, onClose, onSucces
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium">Stok Awal</label>
-              <Input 
-                type="number" 
-                value={addForm.stok_awal} 
-                onChange={e => handleAddFormChange('stok_awal', e.target.value)} 
-                className="h-8" 
-                placeholder="0" 
+              <Input
+                type="number"
+                value={addForm.stok_awal}
+                onChange={e => handleAddFormChange('stok_awal', e.target.value)}
+                className="h-8"
+                placeholder="0"
               />
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium">Stok Akhir</label>
-              <Input 
-                type="number" 
-                value={addForm.stok_akhir} 
-                onChange={e => handleAddFormChange('stok_akhir', e.target.value)} 
-                className="h-8" 
-                placeholder="0" 
+              <Input
+                type="number"
+                value={addForm.stok_akhir}
+                onChange={e => handleAddFormChange('stok_akhir', e.target.value)}
+                className="h-8"
+                placeholder="0"
               />
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium">Stok Masuk</label>
-              <Input 
-                type="number" 
-                value={addForm.stok_masuk} 
-                onChange={e => handleAddFormChange('stok_masuk', e.target.value)} 
-                className="h-8" 
-                placeholder="0" 
+              <Input
+                type="number"
+                value={addForm.stok_masuk}
+                onChange={e => handleAddFormChange('stok_masuk', e.target.value)}
+                className="h-8"
+                placeholder="0"
               />
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium">Stok Keluar</label>
-              <Input 
-                type="number" 
-                value={addForm.stok_keluar} 
-                onChange={e => handleAddFormChange('stok_keluar', e.target.value)} 
-                className="h-8" 
-                placeholder="0" 
+              <Input
+                type="number"
+                value={addForm.stok_keluar}
+                onChange={e => handleAddFormChange('stok_keluar', e.target.value)}
+                className="h-8"
+                placeholder="0"
               />
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium">Stok Minimum</label>
-              <Input 
-                type="number" 
-                value={addForm.stok_minimum} 
-                onChange={e => handleAddFormChange('stok_minimum', e.target.value)} 
-                className="h-8" 
-                placeholder="0" 
+              <Input
+                type="number"
+                value={addForm.stok_minimum}
+                onChange={e => handleAddFormChange('stok_minimum', e.target.value)}
+                className="h-8"
+                placeholder="0"
               />
             </div>
             <div className="flex flex-col items-end justify-end pr-4">

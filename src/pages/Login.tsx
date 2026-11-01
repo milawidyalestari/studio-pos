@@ -1,4 +1,4 @@
-import React, { useState, useContext } from 'react';
+import React, { useState, useContext, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -21,7 +21,7 @@ const Login = () => {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+
     if (!username.trim() || !password.trim()) {
       setError('Username dan password harus diisi');
       return;
@@ -29,10 +29,10 @@ const Login = () => {
 
     try {
       setError('');
-      
+
       // Use authService for authentication
       const result = await authService.login({ username, password });
-      
+
       if (!result.success) {
         setError(result.error || 'Login gagal');
         return;
@@ -43,15 +43,23 @@ const Login = () => {
         return;
       }
 
-      // Save user to session
+      console.log('✅ Login successful, saving user and refreshing permissions...');
+
+      // Save user to session FIRST
       authService.saveUser(result.user);
-      
+      console.log('✅ User saved to storage');
+
       // Refresh role permissions
       await refresh(result.user.role);
-      
-      // Navigate to dashboard
+      console.log('✅ Permissions refreshed for role:', result.user.role);
+
+      // Small delay to ensure state is updated
+      await new Promise(resolve => setTimeout(resolve, 100));
+
+      // Navigate to root WITHOUT reload to preserve permissions state
+      console.log('✅ Navigating to root...');
       navigate('/');
-      
+
     } catch (error) {
       console.error('Login error:', error);
       setError('Terjadi kesalahan saat login');

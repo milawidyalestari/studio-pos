@@ -7,9 +7,9 @@ const restoreMaterialStock = async (orderItems: any[]) => {
     console.log('Starting material stock restoration for deleted order items:', orderItems);
     
     for (const item of orderItems) {
-      // Cari produk berdasarkan item_name (kode produk)
+      // Cari produk berdasarkan item_name (nama produk)
       const products = await databaseService.query('products', {
-        where: { kode: item.item_name }
+        where: { nama: item.item_name }
       });
       
       const product = products[0];
@@ -85,7 +85,29 @@ export const deleteOrderFromDatabase = async (orderId: string) => {
   try {
     console.log('Deleting order from database:', orderId);
     
-    // 1. Hapus notifikasi yang terkait dengan order ini terlebih dahulu
+    // 1. Get order status before deletion
+    const orders = await databaseService.query('orders', {
+      where: { id: orderId }
+    });
+    
+    const order = orders[0];
+    if (!order) {
+      throw new Error('Order not found');
+    }
+    
+    // Get status name
+    let statusName = '';
+    if ((order as any).status_id) {
+      const statuses = await databaseService.query('order_statuses', {
+        where: { id: (order as any).status_id }
+      });
+      statusName = statuses[0] ? (statuses[0] as any).name : '';
+    }
+    
+    const wasProductionStatus = statusName === 'Proses Cetak' || statusName === 'Done';
+    console.log(`Order status: ${statusName}, wasProductionStatus: ${wasProductionStatus}`);
+    
+    // 2. Hapus notifikasi yang terkait dengan order ini terlebih dahulu
     try {
       const notifications = await databaseService.query('notifications', {
         where: { order_id: orderId }
@@ -99,23 +121,25 @@ export const deleteOrderFromDatabase = async (orderId: string) => {
       console.warn('Error deleting notifications, continuing with order deletion:', notifError);
     }
     
-    // 2. Dapatkan order items sebelum dihapus (untuk restore stok)
+    // 3. Dapatkan order items sebelum dihapus (untuk restore stok)
     const orderItems = await databaseService.query('order_items', {
       where: { order_id: orderId }
     });
 
-    // 3. Kembalikan stok bahan untuk order items
-    if (orderItems && orderItems.length > 0) {
-      console.log('Restoring material stock for order items:', orderItems);
+    // 4. Kembalikan stok bahan HANYA jika order memiliki status produksi
+    if (wasProductionStatus && orderItems && orderItems.length > 0) {
+      console.log('Order had production status, restoring material stock for order items:', orderItems);
       await restoreMaterialStock(orderItems);
+    } else {
+      console.log('Order did not have production status, no stock restoration needed');
     }
     
-    // 4. Hapus order items
+    // 5. Hapus order items
     for (const item of orderItems) {
       await databaseService.delete('order_items', (item as any).id);
     }
 
-    // 5. Terakhir, hapus order
+    // 6. Terakhir, hapus order
     await databaseService.delete('orders', orderId);
 
     console.log('Order deleted successfully');

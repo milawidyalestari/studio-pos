@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'">
+    <title>Studio POS</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            user-select: none;
+            -webkit-app-region: drag; /* splash bisa digeser seperti splash aplikasi desktop */
+        }
+
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: #1b1d23;
+            color: #e8eaf0;
+            display: flex;
+            flex-direction: column;
+            padding: 36px 40px 28px;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 18px;
+            flex: 1;
+        }
+
+        .brand img {
+            width: 64px;
+            height: 64px;
+            border-radius: 14px;
+        }
+
+        .brand h1 {
+            font-size: 28px;
+            font-weight: 600;
+            letter-spacing: -0.3px;
+        }
+
+        .brand p {
+            font-size: 13px;
+            color: #9097a6;
+            margin-top: 2px;
+        }
+
+        .footer {
+            display: flex;
+            justify-content: space-between;
+            font-size: 12px;
+            color: #9097a6;
+            margin-bottom: 10px;
+        }
+
+        /* Progress bar tipis tanpa persentase palsu */
+        .bar {
+            height: 3px;
+            background: #2b2e37;
+            border-radius: 2px;
+            overflow: hidden;
+        }
+
+        .bar span {
+            display: block;
+            width: 35%;
+            height: 100%;
+            background: #2962FF;
+            border-radius: 2px;
+            animation: slide 1.4s ease-in-out infinite;
+        }
+
+        @keyframes slide {
+            from { transform: translateX(-100%); }
+            to { transform: translateX(290%); }
+        }
+    </style>
+</head>
+<body>
+    <div class="brand">
+        <img src="assets/icon-256.png" alt="">
+        <div>
+            <h1>Studio POS</h1>
+            <p>Point of Sale System</p>
+        </div>
+    </div>
+
+    <div class="footer">
+        <span>Memulai aplikasi…</span>
+        <span id="version"></span>
+    </div>
+    <div class="bar"><span></span></div>
+
+    <script>
+        const version = new URLSearchParams(location.search).get('v');
+        if (version) {
+            document.getElementById('version').textContent = 'v' + version;
+        }
+    </script>
+</body>
+</html>

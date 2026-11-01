@@ -406,44 +406,39 @@ const ACTION_LABELS = {
 // Fungsi simpan hak akses ke database (hanya satu, di luar komponen)
 async function saveRoleAccessToDb(role, accessState) {
   try {
-    // 1. Hapus permissions lama
-    await databaseService.delete('role_permissions', { where: { role } });
+    // 1. Hapus permissions lama - query dulu untuk dapat ID
+    const oldPermissions = await databaseService.query('role_permissions', {
+      where: { role }
+    });
     
-    if (deleteError) {
-      console.error('❌ Error deleting old permissions:', deleteError);
-      throw deleteError;
+    // Hapus satu per satu berdasarkan ID
+    for (const permission of oldPermissions) {
+      await databaseService.delete('role_permissions', (permission as any).id);
     }
     
     // 2. Prepare new permissions
-  const newPermissions = [];
-  Object.entries(accessState).forEach(([menu, actions]) => {
-    Object.entries(actions).forEach(([action, allowed]) => {
-      if (allowed) {
-        newPermissions.push({ role, menu, action, allowed: true });
-      }
+    const newPermissions = [];
+    Object.entries(accessState).forEach(([menu, actions]) => {
+      Object.entries(actions).forEach(([action, allowed]) => {
+        if (allowed) {
+          newPermissions.push({ role, menu, action, allowed: true });
+        }
+      });
     });
-  });
     
     // 3. Insert new permissions
-  if (newPermissions.length > 0) {
+    if (newPermissions.length > 0) {
       for (const permission of newPermissions) {
         await databaseService.create('role_permissions', permission);
-      }
-      
-      if (insertError) {
-        console.error('❌ Error inserting new permissions:', insertError);
-        throw insertError;
       }
     }
     
     // 4. Verify save
     const verifyData = await databaseService.query('role_permissions', {
-        where: { role }
-      });
+      where: { role }
+    });
     
-    if (verifyError) {
-      console.error('❌ Error verifying permissions:', verifyError);
-    }
+    console.log(`✅ Saved ${verifyData?.length || 0} permissions for role: ${role}`);
     
   } catch (error) {
     console.error('❌ Fatal error in saveRoleAccessToDb:', error);
@@ -530,12 +525,6 @@ export const UserSettings = () => {
         where: { role: userRole, allowed: true }
       });
 
-      if (error) {
-        console.error('❌ Error loading user permissions:', error);
-        setAccessState({});
-        return;
-      }
-
       // Convert array format ke object format untuk UI
       const accessStateObject: any = {};
       data?.forEach((permission) => {
@@ -587,15 +576,12 @@ export const UserSettings = () => {
       role: newUser.role,
       password: hashedPassword
     });
-      } catch (error) {
+        toast({ title: 'User Ditambahkan', description: `User ${employee.nama} berhasil ditambahkan.` });
+      } catch (error: any) {
         console.error('Error updating employee:', error);
-        throw error;
+        toast({ title: 'Gagal menambah user', description: error?.message || 'Terjadi kesalahan', variant: 'destructive' });
+        return;
       }
-    if (error) {
-      toast({ title: 'Gagal menambah user', description: error.message, variant: 'destructive' });
-      return;
-    }
-            toast({ title: 'User Ditambahkan', description: `User ${employee.nama} berhasil ditambahkan.` });
     setNewUser({ name: '', username: '', role: '', password: '' });
     // Refresh data employees
     const data = await databaseService.query('employees', {
@@ -652,16 +638,13 @@ export const UserSettings = () => {
     if (!userToDelete) return;
     try {
         await databaseService.update('employees', userToDelete.id, { username: null, role: null, password: null });
-      } catch (error) {
+        toast({ title: 'User dihapus', description: `User ${userToDelete.nama} berhasil dihapus.` });
+      } catch (error: any) {
         console.error('Error updating employee:', error);
-        throw error;
+        toast({ title: 'Gagal menghapus user', description: error?.message || 'Terjadi kesalahan', variant: 'destructive' });
+        setDeleteDialogOpen(false);
+        return;
       }
-    if (error) {
-      toast({ title: 'Gagal menghapus user', description: error.message, variant: 'destructive' });
-      setDeleteDialogOpen(false);
-      return;
-    }
-    toast({ title: 'User dihapus', description: `User ${userToDelete.nama} berhasil dihapus.` });
     setDeleteDialogOpen(false);
     setUserToDelete(null);
     // Refresh data employees
@@ -1052,15 +1035,12 @@ export const UserSettings = () => {
                   }
                   try {
                     await databaseService.update('employees', editUserData.id, updateData);
-                  } catch (error) {
+                    toast({ title: 'User Diperbarui', description: `User ${editUserData.nama} berhasil diperbarui.` });
+                  } catch (error: any) {
                     console.error('Error updating employee:', error);
-                    throw error;
-                  }
-                  if (error) {
-                    toast({ title: 'Gagal update user', description: error.message, variant: 'destructive' });
+                    toast({ title: 'Gagal update user', description: error?.message || 'Terjadi kesalahan', variant: 'destructive' });
                     return;
                   }
-                  toast({ title: 'User Diperbarui', description: `User ${editUserData.nama} berhasil diperbarui.` });
                   setEditUserOverlayOpen(false);
                   // Refresh data employees
                   const data = await databaseService.query('employees', {
@@ -1097,12 +1077,6 @@ function RoleAccessTable({ role, menuActions, onClose }: { role: string, menuAct
         select: 'menu, action, allowed',
         where: { role: roleName, allowed: true }
       });
-
-      if (error) {
-        console.error('❌ Error loading permissions:', error);
-        setAccessState({});
-        return;
-      }
 
       // Convert array format ke object format untuk UI
       const accessStateObject: any = {};

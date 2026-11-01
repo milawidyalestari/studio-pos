@@ -8,9 +8,10 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 import { useToast } from '@/hooks/use-toast';
-import { Save, Eye, FileText, Loader2, RefreshCw, Upload, X, Stamp } from 'lucide-react';
+import { Save, Eye, FileText, Loader2, RefreshCw, Upload, X, Stamp, Printer, Search, CheckCircle2 } from 'lucide-react';
 import { getNotaSettings, saveNotaSettings, NotaSettingsData } from '@/utils/notaSettings';
 import { PaymentStamp } from '../print/PaymentStamp';
+import { printService } from '@/services/printService';
 
 export const NotaSettings = () => {
   const { toast } = useToast();
@@ -22,6 +23,9 @@ export const NotaSettings = () => {
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [logoPreview, setLogoPreview] = useState<string>('');
   const [previewStampStatus, setPreviewStampStatus] = useState<boolean>(false);
+  const [systemPrinters, setSystemPrinters] = useState<any[]>([]);
+  const [isScanning, setIsScanning] = useState(false);
+  const [isTesting, setIsTesting] = useState<string | null>(null);
 
   useEffect(() => {
     loadSettings();
@@ -32,7 +36,7 @@ export const NotaSettings = () => {
     try {
       const savedSettings = getNotaSettings();
       setSettings(savedSettings);
-      
+
       // If there's a saved logo URL, set it as preview
       if (savedSettings.logo.url) {
         setLogoPreview(savedSettings.logo.url);
@@ -73,7 +77,7 @@ export const NotaSettings = () => {
       }
 
       setLogoFile(file);
-      
+
       // Create preview URL
       const reader = new FileReader();
       reader.onload = (e) => {
@@ -100,7 +104,7 @@ export const NotaSettings = () => {
       ...prev,
       logo: { ...prev.logo, url: '', enabled: false }
     }));
-    
+
     toast({
       title: "Logo dihapus",
       description: "Logo telah dihapus dari pengaturan",
@@ -116,9 +120,9 @@ export const NotaSettings = () => {
       // 1. Upload the file to your server/storage (e.g., Supabase Storage, AWS S3)
       // 2. Get back a permanent URL
       // 3. Save that URL in your settings
-      
+
       saveNotaSettings(settings);
-      
+
       toast({
         title: "Settings saved",
         description: "Your nota settings have been saved successfully",
@@ -170,7 +174,7 @@ export const NotaSettings = () => {
   const generatePreviewReceipt = (): string => {
     const now = new Date();
     const orderNumber = `PREVIEW-${Date.now().toString().slice(-6)}`;
-    
+
     return `
       <div style="font-family: monospace; font-size: 12px; line-height: 1.2; max-width: 300px; margin: 0 auto;">
         ${settings.logo.enabled && logoPreview ? `
@@ -626,10 +630,10 @@ export const NotaSettings = () => {
                               const result = e.target?.result as string;
                               setSettings({
                                 ...settings,
-                                stamp: { 
-                                  ...settings.stamp, 
+                                stamp: {
+                                  ...settings.stamp,
                                   lunasImageUrl: result,
-                                  useImage: true 
+                                  useImage: true
                                 }
                               });
                               toast({
@@ -649,10 +653,10 @@ export const NotaSettings = () => {
                           onClick={() => {
                             setSettings({
                               ...settings,
-                              stamp: { 
-                                ...settings.stamp, 
+                              stamp: {
+                                ...settings.stamp,
                                 lunasImageUrl: '',
-                                useImage: false 
+                                useImage: false
                               }
                             });
                             toast({
@@ -684,8 +688,8 @@ export const NotaSettings = () => {
                 {/* Position */}
                 <div className="space-y-2">
                   <Label htmlFor="stampPosition">Posisi Stempel</Label>
-                  <Select 
-                    value={settings.stamp.position} 
+                  <Select
+                    value={settings.stamp.position}
                     onValueChange={(value) => setSettings({
                       ...settings,
                       stamp: { ...settings.stamp, position: value as any }
@@ -749,12 +753,12 @@ export const NotaSettings = () => {
                     Preview nota lengkap dengan logo perusahaan dan stempel lunas
                   </p>
                 </div>
-                
+
                 <div className="relative border-2 border-gray-300 rounded-lg bg-white p-6 min-h-[400px] max-h-[500px] overflow-y-auto">
                   {/* Header Perusahaan */}
                   {settings.header.enabled && (
                     <div className="text-center mb-4">
-                      <div 
+                      <div
                         className="font-bold text-blue-600"
                         style={{
                           fontSize: `${settings.header.fontSize}px`,
@@ -765,7 +769,7 @@ export const NotaSettings = () => {
                       </div>
                     </div>
                   )}
-                  
+
                   {/* Logo Perusahaan */}
                   {settings.logo.enabled && settings.logo.url && (
                     <div className="text-center mb-4">
@@ -780,7 +784,7 @@ export const NotaSettings = () => {
                       />
                     </div>
                   )}
-                  
+
                   {/* Business Info */}
                   <div className="text-center mb-4 text-sm text-gray-600">
                     <div>{settings.businessInfo.name}</div>
@@ -788,13 +792,13 @@ export const NotaSettings = () => {
                     <div>{settings.businessInfo.phone}</div>
                     <div>{settings.businessInfo.website}</div>
                   </div>
-                  
+
                   {/* Nota Header */}
                   <div className="text-center space-y-2 mb-4">
                     <h2 className="text-xl font-bold">NOTA</h2>
                     <p className="text-lg font-semibold">NOTA-2024-001</p>
                   </div>
-                  
+
                   {/* Order Details */}
                   <div className="space-y-2 mb-4">
                     <div className="grid grid-cols-1 gap-2 text-sm">
@@ -812,9 +816,9 @@ export const NotaSettings = () => {
                       </div>
                     </div>
                   </div>
-                  
+
                   <div className="border-t border-gray-200 my-4"></div>
-                  
+
                   {/* Sample Items */}
                   <div className="space-y-3 mb-4">
                     <div className="border border-gray-200 rounded p-3">
@@ -831,7 +835,7 @@ export const NotaSettings = () => {
                         </div>
                       </div>
                     </div>
-                    
+
                     <div className="border border-gray-200 rounded p-3">
                       <div className="flex justify-between items-start mb-2">
                         <div className="font-medium text-sm flex-1">Kartu Nama</div>
@@ -847,9 +851,9 @@ export const NotaSettings = () => {
                       </div>
                     </div>
                   </div>
-                  
+
                   <div className="border-t border-gray-200 my-4"></div>
-                  
+
                   {/* Payment Summary */}
                   <div className="space-y-2 mb-4">
                     <div className="flex justify-between text-sm">
@@ -865,9 +869,9 @@ export const NotaSettings = () => {
                       <span>Rp 0 (LUNAS)</span>
                     </div>
                   </div>
-                  
+
                   <div className="border-t border-gray-200 my-4"></div>
-                  
+
                   {/* Additional Information */}
                   <div className="space-y-2 mb-4">
                     <div className="flex justify-between text-sm">
@@ -879,11 +883,11 @@ export const NotaSettings = () => {
                       <span>Admin</span>
                     </div>
                   </div>
-                  
+
                   {/* Footer */}
                   {settings.footer.enabled && (
                     <div className="mt-4 text-center">
-                      <div 
+                      <div
                         className="text-gray-600"
                         style={{
                           fontSize: `${settings.footer.fontSize}px`,
@@ -896,15 +900,15 @@ export const NotaSettings = () => {
                       </div>
                     </div>
                   )}
-                  
+
                   {/* Stempel Lunas Overlay */}
                   {settings.stamp.enabled && settings.stamp.lunasImageUrl && (
-                    <PaymentStamp 
+                    <PaymentStamp
                       isLunas={true}
                       settings={settings.stamp}
                     />
                   )}
-                  
+
                   {/* No Stamp Message */}
                   {settings.stamp.enabled && !settings.stamp.lunasImageUrl && (
                     <div className="absolute top-4 right-4 bg-yellow-100 border border-yellow-300 rounded-lg p-3 text-xs text-yellow-800">
@@ -912,7 +916,7 @@ export const NotaSettings = () => {
                     </div>
                   )}
                 </div>
-                
+
                 <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
                   <div className="flex items-start gap-2">
                     <div className="text-blue-600 mt-0.5">ℹ️</div>
@@ -930,6 +934,215 @@ export const NotaSettings = () => {
               </div>
             </div>
           )}
+        </CardContent>
+      </Card>
+
+      {/* Pengaturan Printer Section */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <Printer className="h-5 w-5" />
+            <CardTitle>Pengaturan Printer</CardTitle>
+          </div>
+          <CardDescription>
+            Pilih printer default untuk mencetak Nota dan SPK secara langsung tanpa dialog printer
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {/* Scan Printer Button */}
+          <div className="flex items-center gap-3">
+            <Button
+              variant="outline"
+              onClick={async () => {
+                setIsScanning(true);
+                try {
+                  const printers = await printService.getSystemPrinters();
+                  setSystemPrinters(printers);
+                  toast({
+                    title: printers.length > 0 ? `${printers.length} printer terdeteksi` : 'Tidak ada printer',
+                    description: printers.length > 0
+                      ? printers.map((p: any) => p.displayName || p.name).join(', ')
+                      : 'Pastikan printer terhubung dan terinstal',
+                    variant: printers.length > 0 ? 'default' : 'destructive'
+                  });
+                } catch (error) {
+                  console.error('Scan printer error:', error);
+                  toast({
+                    title: 'Gagal scan printer',
+                    description: 'Pastikan aplikasi berjalan di mode desktop (Electron)',
+                    variant: 'destructive'
+                  });
+                } finally {
+                  setIsScanning(false);
+                }
+              }}
+              disabled={isScanning}
+            >
+              {isScanning ? (
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              ) : (
+                <Search className="h-4 w-4 mr-2" />
+              )}
+              {isScanning ? 'Scanning...' : 'Scan Printer'}
+            </Button>
+            {systemPrinters.length > 0 && (
+              <div className="flex items-center gap-1.5 text-sm text-green-600">
+                <CheckCircle2 className="h-4 w-4" />
+                <span>{systemPrinters.length} printer terdeteksi</span>
+              </div>
+            )}
+          </div>
+
+          {/* Printer Nota */}
+          <div className="space-y-2">
+            <Label htmlFor="printerNota">Printer Nota</Label>
+            <Select
+              value={settings.printer?.notaPrinter || ''}
+              onValueChange={(value) => setSettings({
+                ...settings,
+                printer: { ...settings.printer, notaPrinter: value === '__default__' ? '' : value }
+              })}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder="Pilih printer untuk Nota" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__default__">Default Sistem</SelectItem>
+                {systemPrinters.map((printer: any, idx: number) => (
+                  <SelectItem key={idx} value={printer.name}>
+                    {printer.displayName || printer.name}
+                    {printer.isDefault ? ' ⭐' : ''}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {settings.printer?.notaPrinter && (
+              <p className="text-xs text-muted-foreground">Terpilih: {settings.printer.notaPrinter}</p>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={isTesting === 'nota'}
+              onClick={async () => {
+                setIsTesting('nota');
+                try {
+                  const printerName = settings.printer?.notaPrinter || undefined;
+                  const result = await window.electronAPI?.print?.print({
+                    html: '<html><body style="font-family:monospace;text-align:center;padding:20px;"><h2>TEST PRINT - NOTA</h2><p>Printer: ' + (printerName || 'Default Sistem') + '</p><p>' + new Date().toLocaleString('id-ID') + '</p><hr/><p>Jika Anda melihat halaman ini, printer berhasil terhubung!</p></body></html>',
+                    printer: printerName,
+                    copies: 1
+                  });
+                  toast({
+                    title: result ? 'Test print berhasil!' : 'Test print gagal',
+                    description: result ? 'Halaman test tercetak' : 'Periksa koneksi printer',
+                    variant: result ? 'default' : 'destructive'
+                  });
+                } catch (error) {
+                  toast({ title: 'Error', description: 'Gagal mengirim test print', variant: 'destructive' });
+                } finally {
+                  setIsTesting(null);
+                }
+              }}
+            >
+              {isTesting === 'nota' ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <Printer className="h-3 w-3 mr-1" />}
+              Test Print Nota
+            </Button>
+          </div>
+
+          {/* Printer SPK */}
+          <div className="space-y-2">
+            <Label htmlFor="printerSPK">Printer SPK</Label>
+            <Select
+              value={settings.printer?.spkPrinter || ''}
+              onValueChange={(value) => setSettings({
+                ...settings,
+                printer: { ...settings.printer, spkPrinter: value === '__default__' ? '' : value }
+              })}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder="Pilih printer untuk SPK" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__default__">Default Sistem</SelectItem>
+                {systemPrinters.map((printer: any, idx: number) => (
+                  <SelectItem key={idx} value={printer.name}>
+                    {printer.displayName || printer.name}
+                    {printer.isDefault ? ' ⭐' : ''}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {settings.printer?.spkPrinter && (
+              <p className="text-xs text-muted-foreground">Terpilih: {settings.printer.spkPrinter}</p>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={isTesting === 'spk'}
+              onClick={async () => {
+                setIsTesting('spk');
+                try {
+                  const printerName = settings.printer?.spkPrinter || undefined;
+                  const result = await window.electronAPI?.print?.print({
+                    html: '<html><body style="font-family:monospace;text-align:center;padding:20px;"><h2>TEST PRINT - SPK</h2><p>Printer: ' + (printerName || 'Default Sistem') + '</p><p>' + new Date().toLocaleString('id-ID') + '</p><hr/><p>Jika Anda melihat halaman ini, printer berhasil terhubung!</p></body></html>',
+                    printer: printerName,
+                    copies: 1
+                  });
+                  toast({
+                    title: result ? 'Test print berhasil!' : 'Test print gagal',
+                    description: result ? 'Halaman test tercetak' : 'Periksa koneksi printer',
+                    variant: result ? 'default' : 'destructive'
+                  });
+                } catch (error) {
+                  toast({ title: 'Error', description: 'Gagal mengirim test print', variant: 'destructive' });
+                } finally {
+                  setIsTesting(null);
+                }
+              }}
+            >
+              {isTesting === 'spk' ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <Printer className="h-3 w-3 mr-1" />}
+              Test Print SPK
+            </Button>
+          </div>
+
+          {/* Lebar Kertas */}
+          <div className="space-y-2 pt-2 border-t">
+            <Label htmlFor="paperWidth">Lebar Kertas (Printer Thermal)</Label>
+            <Select
+              value={settings.printer?.paperWidth?.toString() || '80'}
+              onValueChange={(value) => setSettings({
+                ...settings,
+                printer: { ...settings.printer, paperWidth: parseInt(value) }
+              })}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder="Pilih Lebar Kertas" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="58">58 mm (Printer Kecil)</SelectItem>
+                <SelectItem value="76">76 mm</SelectItem>
+                <SelectItem value="80">80 mm (Printer Standar)</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              Menyesuaikan lebar konten struk saat dicetak agar tidak terpotong.
+            </p>
+          </div>
+
+          <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
+            <div className="flex items-start gap-2">
+              <div className="text-blue-600 mt-0.5">ℹ️</div>
+              <div className="text-xs text-blue-800">
+                <div className="font-medium mb-1">Catatan:</div>
+                <ul className="space-y-1">
+                  <li>• Klik "Scan Printer" untuk mendeteksi printer yang terhubung</li>
+                  <li>• Pilih "Default Sistem" untuk menggunakan printer default Windows</li>
+                  <li>• Print akan dikirim langsung tanpa dialog printer (silent print)</li>
+                  <li>• Pastikan printer sudah terinstal driver-nya di komputer ini</li>
+                </ul>
+              </div>
+            </div>
+          </div>
         </CardContent>
       </Card>
 
@@ -972,7 +1185,7 @@ export const NotaSettings = () => {
           {previewData && (
             <div className="mt-4">
               <Label className="text-sm font-medium mb-2 block">Preview Nota:</Label>
-              <div 
+              <div
                 className="border rounded-lg p-4 bg-white max-h-96 overflow-y-auto"
                 dangerouslySetInnerHTML={{ __html: previewData }}
               />

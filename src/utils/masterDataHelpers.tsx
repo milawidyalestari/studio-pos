@@ -2,7 +2,7 @@
 import { Badge } from '@/components/ui/badge';
 
 export const formatCurrency = (amount: number) => {
-  return `IDR ${amount.toLocaleString('id-ID')}`;
+  return `Rp ${amount.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 };
 
 export const getStatusBadge = (status: string) => {

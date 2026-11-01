@@ -263,21 +263,27 @@ export const useCashierHardware = (): UseCashierHardwareReturn => {
     // Print items
     for (const item of transaction.items) {
       await sendCommand(`${item.name}\n`);
-      await sendCommand(`${item.quantity} x ${item.price.toFixed(2)} = ${item.total.toFixed(2)}\n`);
+      const priceFormatted = Math.round(item.price).toLocaleString('id-ID');
+      const totalFormatted = Math.round(item.total).toLocaleString('id-ID');
+      await sendCommand(`${item.quantity} x Rp ${priceFormatted} = Rp ${totalFormatted}\n`);
     }
     
     // Print totals
     await sendCommand('--------------------------------\n');
-    await sendCommand(`Subtotal: ${transaction.subtotal.toFixed(2)}\n`);
-    await sendCommand(`Pajak: ${transaction.tax.toFixed(2)}\n`);
+    const subtotalFormatted = Math.round(transaction.subtotal).toLocaleString('id-ID');
+    const taxFormatted = Math.round(transaction.tax).toLocaleString('id-ID');
+    const totalFormatted = Math.round(transaction.total).toLocaleString('id-ID');
+    await sendCommand(`Subtotal: Rp ${subtotalFormatted}\n`);
+    await sendCommand(`Pajak: Rp ${taxFormatted}\n`);
     await sendCommand(SHARP_COMMANDS.PRINT_BOLD);
-    await sendCommand(`TOTAL: ${transaction.total.toFixed(2)}\n`);
+    await sendCommand(`TOTAL: Rp ${totalFormatted}\n`);
     await sendCommand(SHARP_COMMANDS.PRINT_NORMAL);
     
     // Print payment info
     await sendCommand(`Pembayaran: ${transaction.paymentMethod.toUpperCase()}\n`);
     if (transaction.change > 0) {
-      await sendCommand(`Kembalian: ${transaction.change.toFixed(2)}\n`);
+      const changeFormatted = Math.round(transaction.change).toLocaleString('id-ID');
+      await sendCommand(`Kembalian: Rp ${changeFormatted}\n`);
     }
     
     await sendCommand('--------------------------------\n');
@@ -291,10 +297,11 @@ export const useCashierHardware = (): UseCashierHardwareReturn => {
   }, [sendCommand, addLog]);
 
   const displayTotal = useCallback(async (amount: number) => {
-    addLog(`Menampilkan total: ${amount.toFixed(2)}`);
+    const amountFormatted = Math.round(amount).toLocaleString('id-ID');
+    addLog(`Menampilkan total: Rp ${amountFormatted}`);
     await sendCommand(SHARP_COMMANDS.CLEAR_DISPLAY);
     await sendCommand(SHARP_COMMANDS.SET_DISPLAY);
-    await sendCommand(`TOTAL: ${amount.toFixed(2)}`);
+    await sendCommand(`TOTAL: Rp ${amountFormatted}`);
   }, [sendCommand, addLog]);
 
   const clearDisplay = useCallback(async () => {

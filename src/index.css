@@ -1,9 +1,9 @@
+/* Import Window Animations */
+@import './styles/window-animations.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-
-/* Import Window Animations */
-@import './styles/window-animations.css';
 
 /* Ensure proper scaling and responsiveness */
 html, body {

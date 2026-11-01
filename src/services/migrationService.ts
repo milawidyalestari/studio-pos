@@ -5,6 +5,10 @@
  * Supports: PostgreSQL, SQLite, and LocalStorage
  */
 
+import { migration006_add_customer_name_cashier } from './migrations/006_add_customer_name_cashier';
+import { migration005_fix_price_decimal } from './migrations/005_fix_price_decimal';
+import { migration007_create_order_templates } from './migrations/007_create_order_templates';
+
 export interface Migration {
   version: string;
   name: string;
@@ -44,7 +48,7 @@ export class MigrationService {
         up: this.createInitialSchema.bind(this)
       },
       {
-        version: '002', 
+        version: '002',
         name: 'create_default_admin',
         up: this.createDefaultAdmin.bind(this)
       },
@@ -52,6 +56,26 @@ export class MigrationService {
         version: '003',
         name: 'create_sample_data',
         up: this.createSampleData.bind(this)
+      },
+      {
+        version: '004',
+        name: 'fix_quantity_decimal',
+        up: this.fixQuantityDecimal.bind(this)
+      },
+      {
+        version: '005',
+        name: 'fix_price_decimal',
+        up: migration005_fix_price_decimal.up
+      },
+      {
+        version: '006',
+        name: 'add_customer_name_cashier',
+        up: migration006_add_customer_name_cashier.up
+      },
+      {
+        version: '007',
+        name: 'create_order_templates',
+        up: migration007_create_order_templates.up
       }
     ];
   }
@@ -62,10 +86,10 @@ export class MigrationService {
   async runMigrations(adapter: any): Promise<MigrationResult> {
     try {
       const appliedMigrations: string[] = [];
-      
+
       // Get already applied migrations
       const appliedVersions = await this.getAppliedMigrations(adapter);
-      
+
       // Filter pending migrations
       const pendingMigrations = this.migrations.filter(
         migration => !appliedVersions.includes(migration.version)
@@ -78,11 +102,11 @@ export class MigrationService {
         try {
           console.log(`📦 Running migration ${migration.version}: ${migration.name}`);
           await migration.up(adapter);
-          
+
           // Mark migration as applied
           await this.markMigrationApplied(adapter, migration.version);
           appliedMigrations.push(migration.version);
-          
+
           console.log(`✅ Migration ${migration.version} completed`);
         } catch (error) {
           console.error(`❌ Migration ${migration.version} failed:`, error);
@@ -112,7 +136,7 @@ export class MigrationService {
     // Check database type from config
     const configStr = localStorage.getItem('database_config');
     let schema = this.getInitialSchema();
-    
+
     if (configStr) {
       const config = JSON.parse(configStr);
       if (config.type === 'sqlite') {
@@ -121,7 +145,7 @@ export class MigrationService {
         schema = sqliteMigrationService.getSQLiteSchema();
       }
     }
-    
+
     // For PostgreSQL/SQLite - execute SQL
     if (adapter.query && typeof adapter.query === 'function') {
       // This is a database adapter
@@ -178,7 +202,7 @@ export class MigrationService {
       },
       {
         name: 'Minuman',
-        type: 'product', 
+        type: 'product',
         color: '#3b82f6',
         icon: '🥤',
         description: 'Kategori untuk minuman',
@@ -206,6 +230,130 @@ export class MigrationService {
     }
 
     console.log('✅ Sample data created');
+  }
+
+  /**
+   * Fix quantity decimal to integer
+   */
+  private async fixQuantityDecimal(adapter: any): Promise<void> {
+    console.log('🔄 Running migration 004: Fix Quantity Decimal to Integer');
+
+    try {
+      // Check database type
+      const configStr = localStorage.getItem('database_config');
+      const config = configStr ? JSON.parse(configStr) : null;
+      const isPostgres = config?.type === 'postgres' || config?.type === 'postgresql';
+      const isSQLite = config?.type === 'sqlite';
+
+      if (isPostgres) {
+        console.log('📝 Applying PostgreSQL migration...');
+        await this.applyPostgresMigration(adapter);
+      } else if (isSQLite) {
+        console.log('📝 Applying SQLite migration...');
+        await this.applySQLiteMigration(adapter);
+      } else {
+        console.log('ℹ️ LocalStorage mode - skipping SQL migration');
+        // For LocalStorage, the JavaScript layer handles rounding
+      }
+
+      console.log('✅ Migration 004 completed successfully');
+    } catch (error) {
+      console.error('❌ Migration 004 failed:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Apply PostgreSQL migration for quantity fix
+   */
+  private async applyPostgresMigration(adapter: any): Promise<void> {
+    const queries = [
+      // Round existing decimal values
+      `UPDATE order_items 
+       SET quantity = ROUND(quantity::numeric)
+       WHERE quantity != ROUND(quantity::numeric)`,
+
+      // Change column type to INTEGER
+      `ALTER TABLE order_items 
+       ALTER COLUMN quantity TYPE INTEGER 
+       USING ROUND(quantity::numeric)`,
+
+      // Ensure constraints
+      `ALTER TABLE order_items 
+       ALTER COLUMN quantity SET NOT NULL`,
+
+      `ALTER TABLE order_items 
+       ALTER COLUMN quantity SET DEFAULT 1`
+    ];
+
+    for (const query of queries) {
+      try {
+        await adapter.query(query);
+        console.log('✓ Executed:', query.substring(0, 50) + '...');
+      } catch (error) {
+        console.warn('⚠️ Query warning:', error);
+        // Continue with other queries
+      }
+    }
+  }
+
+  /**
+   * Apply SQLite migration for quantity fix
+   */
+  private async applySQLiteMigration(adapter: any): Promise<void> {
+    // SQLite requires table recreation for type changes
+    const queries = [
+      // Create new table with INTEGER quantity
+      `CREATE TABLE IF NOT EXISTS order_items_new (
+        id TEXT PRIMARY KEY,
+        order_id TEXT,
+        product_id TEXT,
+        item_name TEXT,
+        quantity INTEGER NOT NULL DEFAULT 1,
+        sub_total REAL NOT NULL,
+        bahan TEXT,
+        panjang TEXT,
+        lebar TEXT,
+        finishing TEXT,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      )`,
+
+      // Copy data with rounded quantity
+      `INSERT INTO order_items_new 
+       SELECT 
+         id,
+         order_id,
+         product_id,
+         item_name,
+         CAST(ROUND(quantity) AS INTEGER) as quantity,
+         sub_total,
+         bahan,
+         panjang,
+         lebar,
+         finishing,
+         created_at
+       FROM order_items`,
+
+      // Drop old table
+      `DROP TABLE order_items`,
+
+      // Rename new table
+      `ALTER TABLE order_items_new RENAME TO order_items`,
+
+      // Recreate indexes
+      `CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_order_items_product ON order_items(product_id)`
+    ];
+
+    for (const query of queries) {
+      try {
+        await adapter.query(query);
+        console.log('✓ Executed:', query.substring(0, 50) + '...');
+      } catch (error) {
+        console.warn('⚠️ Query warning:', error);
+        // Continue with other queries
+      }
+    }
   }
 
   /**
@@ -290,6 +438,15 @@ export class MigrationService {
         created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
       );
 
+      -- Create order_templates table
+      CREATE TABLE IF NOT EXISTS order_templates (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        name VARCHAR(255) NOT NULL,
+        form_data TEXT NOT NULL,
+        order_list TEXT NOT NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+
       -- Create indexes
       CREATE INDEX IF NOT EXISTS idx_employees_username ON employees(username);
       CREATE INDEX IF NOT EXISTS idx_employees_email ON employees(email);
@@ -358,7 +515,7 @@ export class MigrationService {
   private async createLocalStorageTables(schema: string): Promise<void> {
     // For LocalStorage, we just need to initialize empty arrays
     const tables = ['employees', 'categories', 'products', 'customers', 'orders', 'order_items'];
-    
+
     for (const table of tables) {
       const existing = localStorage.getItem(`studio_pos_${table}`);
       if (!existing) {
@@ -377,7 +534,7 @@ export class MigrationService {
         select: 'version',
         orderBy: { column: 'version', direction: 'asc' }
       });
-      
+
       return migrations.map((m: any) => m.version);
     } catch (error) {
       // If migrations table doesn't exist, return empty array
@@ -405,7 +562,7 @@ export class MigrationService {
             applied_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
           )
         `);
-        
+
         await adapter.create('migrations', {
           version,
           applied_at: new Date().toISOString()

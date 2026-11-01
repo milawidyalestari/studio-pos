@@ -1,0 +1,178 @@
+╔════════════════════════════════════════════════════════════════════════════╗
+║           MIGRATION CHECKLIST - AFTER BUILD (Production Ready)              ║
+║                                                                             ║
+║                     Estimated Time: 15-20 minutes                          ║
+╚════════════════════════════════════════════════════════════════════════════╝
+
+═══════════════════════════════════════════════════════════════════════════════
+PHASE 1: DATABASE SETUP (5 minutes)
+═══════════════════════════════════════════════════════════════════════════════
+
+[ ] 1.1 Buka Command Prompt
+    └─ Windows: Win+R → cmd → Enter
+    └─ Linux/Mac: Buka Terminal
+
+[ ] 1.2 Buat database baru
+    └─ psql -U postgres -c "CREATE DATABASE studio_pos_prod;"
+
+[ ] 1.3 Restore backup
+    └─ cd "c:\Main Folder\Downloads\studio-post\studio-pos\database"
+    └─ psql -U postgres -d studio_pos_prod < full_backup.sql
+    └─ Tunggu sampai selesai (akan muncul banyak output)
+
+[ ] 1.4 Verifikasi database
+    └─ psql -U postgres -d studio_pos_prod -c "\dt"
+    └─ Harus menampilkan 25 tabel
+
+═══════════════════════════════════════════════════════════════════════════════
+PHASE 2: APLIKASI SETUP (5 minutes)
+═══════════════════════════════════════════════════════════════════════════════
+
+[ ] 2.1 Edit file .env
+    └─ Buka: c:\Main Folder\Downloads\studio-post\studio-pos\.env
+    └─ Ubah: DB_NAME=studio_pos_prod
+    └─ Simpan file
+
+[ ] 2.2 Rebuild aplikasi
+    └─ cd "c:\Main Folder\Downloads\studio-post\studio-pos"
+    └─ npm run build
+    └─ Tunggu sampai selesai
+
+[ ] 2.3 Jalankan aplikasi
+    └─ npm run electron:start
+
+[ ] 2.4 Verifikasi koneksi
+    └─ Buka aplikasi
+    └─ Tekan F12 → Console
+    └─ Cari pesan: "✅ Connected to PostgreSQL database"
+
+═══════════════════════════════════════════════════════════════════════════════
+PHASE 3: TESTING (5 minutes)
+═══════════════════════════════════════════════════════════════════════════════
+
+[ ] 3.1 Test halaman Produk
+    └─ Buka menu Produk
+    └─ Seharusnya menampilkan data dari backup
+
+[ ] 3.2 Test halaman Pelanggan
+    └─ Buka menu Pelanggan
+    └─ Seharusnya menampilkan data dari backup
+
+[ ] 3.3 Test halaman Pesanan
+    └─ Buka menu Pesanan
+    └─ Seharusnya menampilkan data dari backup
+
+[ ] 3.4 Test halaman Transaksi
+    └─ Buka menu Transaksi
+    └─ Tab "Penjualan Kasir" seharusnya ada data
+
+[ ] 3.5 Test buat transaksi baru
+    └─ Buka halaman Kasir
+    └─ Tambahkan produk
+    └─ Selesaikan transaksi
+    └─ Cek database: data tersimpan
+
+[ ] 3.6 Verifikasi database
+    └─ psql -U postgres -d studio_pos_prod -c "SELECT COUNT(*) FROM orders;"
+    └─ Seharusnya ada data
+
+═══════════════════════════════════════════════════════════════════════════════
+PHASE 4: PRODUCTION DEPLOYMENT (Optional)
+═══════════════════════════════════════════════════════════════════════════════
+
+[ ] 4.1 Package aplikasi sebagai .exe (Optional)
+    └─ npm run electron:build
+    └─ File .exe akan ada di folder: dist/
+
+[ ] 4.2 Distribusikan .exe ke client
+    └─ Copy file .exe ke komputer client
+
+[ ] 4.3 Client jalankan .exe
+    └─ Double-click file .exe
+    └─ Aplikasi akan berjalan
+
+═══════════════════════════════════════════════════════════════════════════════
+TROUBLESHOOTING
+═══════════════════════════════════════════════════════════════════════════════
+
+❌ Error: "Database does not exist"
+   ✓ Solusi: Buat database baru
+     psql -U postgres -c "CREATE DATABASE studio_pos_prod;"
+
+❌ Error: "Connection refused"
+   ✓ Solusi: Restart PostgreSQL
+     net stop postgresql-x64-15
+     net start postgresql-x64-15
+
+❌ Error: "invalid input syntax for type json"
+   ✓ Solusi: Normal, lanjutkan restore
+     Restore akan selesai dengan benar
+
+❌ Aplikasi tidak connect ke database
+   ✓ Solusi: Update .env dan rebuild
+     1. Edit .env: DB_NAME=studio_pos_prod
+     2. npm run build
+     3. npm run electron:start
+
+❌ Data tidak muncul di aplikasi
+   ✓ Solusi: Cek database dan console log
+     1. psql -U postgres -d studio_pos_prod -c "SELECT COUNT(*) FROM orders;"
+     2. Buka F12 → Console, cari error
+
+═══════════════════════════════════════════════════════════════════════════════
+QUICK COMMAND REFERENCE
+═══════════════════════════════════════════════════════════════════════════════
+
+DATABASE:
+  psql -U postgres -c "CREATE DATABASE studio_pos_prod;"
+  psql -U postgres -d studio_pos_prod < full_backup.sql
+  psql -U postgres -d studio_pos_prod -c "\dt"
+
+APLIKASI:
+  npm run build
+  npm run electron:start
+  npm run electron:build (untuk package .exe)
+
+VERIFIKASI:
+  psql -U postgres -d studio_pos_prod -c "SELECT COUNT(*) FROM orders;"
+  psql -U postgres -d studio_pos_prod -c "SELECT COUNT(*) FROM products;"
+
+═══════════════════════════════════════════════════════════════════════════════
+FINAL VERIFICATION
+═══════════════════════════════════════════════════════════════════════════════
+
+✅ Database Setup
+   [ ] Database studio_pos_prod ada
+   [ ] 25 tabel ter-restore
+   [ ] Data ada di tabel
+
+✅ Aplikasi Setup
+   [ ] .env ter-update
+   [ ] Aplikasi ter-build
+   [ ] Aplikasi running
+
+✅ Connection
+   [ ] Console log: "Connected to PostgreSQL database"
+   [ ] Halaman Produk: ada data
+   [ ] Halaman Pelanggan: ada data
+   [ ] Halaman Pesanan: ada data
+   [ ] Halaman Transaksi: ada data
+
+✅ Testing
+   [ ] Buat transaksi kasir baru: berhasil
+   [ ] Data tersimpan di database: berhasil
+   [ ] Semua fungsi utama: working
+
+═══════════════════════════════════════════════════════════════════════════════
+DEPLOYMENT STATUS
+═══════════════════════════════════════════════════════════════════════════════
+
+[ ] Development: Ready
+[ ] Testing: Ready
+[ ] Production: Ready
+
+═══════════════════════════════════════════════════════════════════════════════
+
+📚 Dokumentasi Lengkap: MIGRATION_AFTER_BUILD.md
+
+Generated: 2025-11-08

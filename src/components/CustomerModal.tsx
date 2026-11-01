@@ -5,8 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useCustomers } from '@/hooks/useCustomers';
-import { databaseService } from '@/services/databaseService';
+import { useCustomers, generateCustomerCode } from '@/hooks/useCustomers';
 import { useToast } from '@/hooks/use-toast';
 import type { Database } from '@/integrations/supabase/types';
 
@@ -55,35 +54,6 @@ const CustomerModal = ({ open, onClose, onCustomerCreated, onCustomerUpdated, ed
       });
     }
   }, [editingCustomer, open]);
-
-  const generateCustomerCode = async () => {
-    try {
-      // Get existing customers to find the next available code
-      const existingCustomers = await databaseService.query('customers', {
-        select: 'kode',
-        orderBy: { column: 'kode', direction: 'desc' },
-        limit: 1
-      });
-
-      let nextNumber = 1;
-      if (existingCustomers.length > 0) {
-        const lastCode = existingCustomers[0].kode;
-        if (lastCode && lastCode.startsWith('CUST')) {
-          const numberPart = lastCode.replace('CUST', '');
-          const lastNumber = parseInt(numberPart, 10);
-          if (!isNaN(lastNumber)) {
-            nextNumber = lastNumber + 1;
-          }
-        }
-      }
-
-      return `CUST${nextNumber.toString().padStart(4, '0')}`;
-    } catch (error) {
-      console.error('Error generating customer code:', error);
-      // Fallback to timestamp-based code if query fails
-      return `CUST${Date.now().toString().slice(-6)}`;
-    }
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

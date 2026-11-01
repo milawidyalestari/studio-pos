@@ -2,10 +2,12 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { databaseService } from '@/services/databaseService';
 
+export type PaymentTypeCategory = 'Digital' | 'Card' | 'Tunai';
+
 export interface PaymentType {
   id: string;
   code: string;
-  type: string;
+  type: PaymentTypeCategory;
   payment_method: string;
   account_id?: string;
   created_at: string;

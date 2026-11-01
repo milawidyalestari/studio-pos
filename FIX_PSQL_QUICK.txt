@@ -1,0 +1,158 @@
+╔════════════════════════════════════════════════════════════════════════════╗
+║        FIX: "psql is not recognized" - QUICK FIX (2 minutes)               ║
+║                                                                             ║
+║  Menambahkan PostgreSQL ke PATH agar psql command bisa digunakan           ║
+╚════════════════════════════════════════════════════════════════════════════╝
+
+═══════════════════════════════════════════════════════════════════════════════
+PENYEBAB ERROR
+═══════════════════════════════════════════════════════════════════════════════
+
+PostgreSQL sudah terinstall, tapi folder bin belum ditambahkan ke PATH.
+Sehingga Command Prompt tidak bisa menemukan command psql.
+
+═══════════════════════════════════════════════════════════════════════════════
+SOLUSI CEPAT (2 minutes)
+═══════════════════════════════════════════════════════════════════════════════
+
+METODE 1: MENGGUNAKAN GUI (Recommended)
+────────────────────────────────────────
+
+Step 1: Buka Environment Variables
+  Win+R → sysdm.cpl → Enter
+
+Step 2: Klik Tab "Advanced"
+  Klik tombol "Environment Variables" (di bawah)
+
+Step 3: Edit PATH Variable
+  Di bagian "System variables", cari "Path"
+  Klik "Path" → Klik "Edit"
+
+Step 4: Tambahkan PostgreSQL Path
+  Klik "New"
+  Ketik: C:\Program Files\PostgreSQL\15\bin
+  Klik "OK"
+
+Step 5: Simpan
+  Klik "OK" → Klik "OK"
+
+Step 6: Restart Command Prompt
+  Tutup Command Prompt yang sedang terbuka
+  Buka Command Prompt baru
+
+Step 7: Test
+  psql --version
+  
+  Output seharusnya:
+    psql (PostgreSQL) 15.0
+
+METODE 2: MENGGUNAKAN COMMAND PROMPT (Advanced)
+────────────────────────────────────────────────
+
+Step 1: Buka Command Prompt as Administrator
+  Win+R → cmd → Ctrl+Shift+Enter
+
+Step 2: Jalankan Command
+  setx PATH "%PATH%;C:\Program Files\PostgreSQL\15\bin"
+  
+  Output:
+    SUCCESS: Specified value was saved.
+
+Step 3: Tutup dan Buka Command Prompt Baru
+  Tutup Command Prompt
+  Buka Command Prompt baru
+
+Step 4: Test
+  psql --version
+  
+  Output seharusnya:
+    psql (PostgreSQL) 15.0
+
+═══════════════════════════════════════════════════════════════════════════════
+VERIFIKASI FIX BERHASIL
+═══════════════════════════════════════════════════════════════════════════════
+
+Test 1: Cek Versi PostgreSQL
+  psql --version
+  
+  Output:
+    psql (PostgreSQL) 15.0
+
+Test 2: Cek Koneksi
+  psql -U postgres -c "SELECT 1;"
+  
+  Output:
+    ?column?
+    ----------
+            1
+
+Jika kedua test berhasil, FIX SUDAH BERHASIL! ✅
+
+═══════════════════════════════════════════════════════════════════════════════
+TROUBLESHOOTING
+═══════════════════════════════════════════════════════════════════════════════
+
+❌ Masih "psql is not recognized"
+
+Solusi 1: Cek PATH sudah ditambahkan
+  echo %PATH%
+  
+  Cari: C:\Program Files\PostgreSQL\15\bin
+  
+  Jika tidak ada, tambahkan manual:
+    Win+R → sysdm.cpl → Advanced → Environment Variables
+    Edit PATH → New → C:\Program Files\PostgreSQL\15\bin → OK
+
+Solusi 2: Restart komputer
+  Tutup semua aplikasi
+  Restart komputer
+  Buka Command Prompt baru
+  Test: psql --version
+
+Solusi 3: Gunakan full path
+  "C:\Program Files\PostgreSQL\15\bin\psql" -U postgres -c "SELECT 1;"
+
+❌ PostgreSQL terinstall di folder berbeda
+
+Cek folder PostgreSQL:
+  File Explorer → C:\Program Files\ → cari folder PostgreSQL
+  Lihat versi dan path yang benar
+  
+  Contoh:
+    C:\Program Files\PostgreSQL\14\bin    (PostgreSQL 14)
+    C:\Program Files\PostgreSQL\13\bin    (PostgreSQL 13)
+    D:\PostgreSQL\15\bin                  (di drive D)
+
+═══════════════════════════════════════════════════════════════════════════════
+QUICK COMMAND REFERENCE
+═══════════════════════════════════════════════════════════════════════════════
+
+Setelah fix berhasil, gunakan command ini:
+
+  psql --version                                    # Cek versi
+  psql -U postgres -c "SELECT 1;"                   # Test koneksi
+  psql -U postgres -c "CREATE DATABASE studio_pos_prod;"
+  psql -U postgres -d studio_pos_prod < full_backup.sql
+  psql -U postgres -d studio_pos_prod -c "\dt"
+
+═══════════════════════════════════════════════════════════════════════════════
+CHECKLIST
+═══════════════════════════════════════════════════════════════════════════════
+
+  [ ] Environment Variables sudah dibuka
+  [ ] PATH variable sudah diedit
+  [ ] PostgreSQL path sudah ditambahkan: C:\Program Files\PostgreSQL\15\bin
+  [ ] Perubahan sudah disimpan
+  [ ] Command Prompt lama sudah ditutup
+  [ ] Command Prompt baru sudah dibuka
+  [ ] Test: psql --version berhasil
+  [ ] Test: psql -U postgres -c "SELECT 1;" berhasil
+
+═══════════════════════════════════════════════════════════════════════════════
+
+📚 Dokumentasi Lengkap: FIX_PSQL_NOT_RECOGNIZED.md
+
+Estimated Time: 2 minutes
+Difficulty: Very Easy 🟢
+
+Generated: 2025-11-08

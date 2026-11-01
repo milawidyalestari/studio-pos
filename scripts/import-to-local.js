@@ -56,6 +56,46 @@ const IMPORT_ORDER = [
   'inventory_movements'
 ];
 
+/**
+ * Clean data values - convert string "null" to actual null
+ * and handle other data type conversions
+ */
+function cleanDataValue(value) {
+  // Convert string "null" to actual null
+  if (value === 'null' || value === 'NULL') {
+    return null;
+  }
+  
+  // Keep actual null as is
+  if (value === null || value === undefined) {
+    return null;
+  }
+  
+  return value;
+}
+
+/**
+ * Filter out null values from UUID columns to prevent UUID constraint errors
+ */
+function filterNullUUIDs(record) {
+  const cleaned = {};
+  
+  for (const [key, value] of Object.entries(record)) {
+    const cleanedValue = cleanDataValue(value);
+    
+    // Skip null values for columns that likely contain UUIDs
+    // (id columns, foreign key columns ending with _id, etc.)
+    if (cleanedValue === null && (key === 'id' || key.endsWith('_id'))) {
+      // Only include if it's not a UUID column or if the value is not null
+      continue;
+    }
+    
+    cleaned[key] = cleanedValue;
+  }
+  
+  return cleaned;
+}
+
 async function importToPostgreSQL(exportData) {
   console.log('🐘 Connecting to PostgreSQL...');
   
@@ -88,8 +128,18 @@ async function importToPostgreSQL(exportData) {
       
       for (const record of records) {
         try {
-          const columns = Object.keys(record);
-          const values = Object.values(record);
+          // Clean the record data
+          const cleanedRecord = filterNullUUIDs(record);
+          
+          const columns = Object.keys(cleanedRecord);
+          const values = Object.values(cleanedRecord);
+          
+          // Skip if no valid columns after cleaning
+          if (columns.length === 0) {
+            console.log(`   ⚠️  Skipping empty record in ${tableName}`);
+            continue;
+          }
+          
           const placeholders = values.map((_, i) => `$${i + 1}`).join(', ');
           
           const query = `

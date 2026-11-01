@@ -1,9 +1,9 @@
 {
   "name": "studio-pos",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.8",
   "description": "Studio POS - Point of Sale System for Digital Printing",
-  "author": "Studio POS Team",
+  "author": "Cana Studio",
   "main": "electron/main.js",
   "homepage": "./",
   "scripts": {

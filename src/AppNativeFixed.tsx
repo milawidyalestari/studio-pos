@@ -14,9 +14,10 @@ import Report from "./pages/Report";
 import MasterData from "./pages/MasterData";
 import Settings from "./pages/Settings";
 import Cashier from "./pages/Cashier";
-import Finance from "./pages/Finance";
 import Accounting from "./pages/Accounting";
 import Suppliers from "./pages/Suppliers";
+import Home from "./pages/Home";
+import Login from './pages/Login';
 import NotFound from "./pages/NotFound";
 import React from 'react';
 import { RoleAccessProvider } from '@/context/RoleAccessContext';
@@ -35,8 +36,8 @@ const queryClient = new QueryClient({
 });
 
 // Check if running in Electron
-const isElectron = typeof window !== 'undefined' && 
-  (window as any).electronAPI?.app?.isDev !== undefined;
+const isElectron = typeof window !== 'undefined' &&
+  (window as unknown as { electronAPI?: { app?: { isDev?: boolean } } }).electronAPI?.app?.isDev !== undefined;
 
 // Check if running in development mode
 const isDevelopment = process.env.NODE_ENV === 'development';
@@ -52,7 +53,7 @@ const App = () => {
               <TooltipProvider>
                 <Toaster />
                 <Sonner />
-                
+
                 <NativeAppWrapper>
                   <BrowserRouter>
                     <Routes>
@@ -66,7 +67,6 @@ const App = () => {
                         <Route path="/master-data" element={<MasterData />} />
                         <Route path="/settings" element={<Settings />} />
                         <Route path="/cashier" element={<Cashier />} />
-                        <Route path="/finance" element={<Finance />} />
                         <Route path="/accounting" element={<Accounting />} />
                         <Route path="/suppliers" element={<Suppliers />} />
                         <Route path="/no-access" element={<NoAccessPage />} />
@@ -80,7 +80,6 @@ const App = () => {
                       <Route path="/master-data" element={<Layout><MasterData /></Layout>} />
                       <Route path="/settings" element={<Layout><Settings /></Layout>} />
                       <Route path="/cashier" element={<Layout><Cashier /></Layout>} />
-                      <Route path="/finance" element={<Layout><Finance /></Layout>} />
                       <Route path="/accounting" element={<Layout><Accounting /></Layout>} />
                       <Route path="/suppliers" element={<Layout><Suppliers /></Layout>} />
                       <Route path="/no-access" element={<NoAccessPage />} />
@@ -105,10 +104,10 @@ const App = () => {
             <TooltipProvider>
               <Toaster />
               <Sonner />
-              
+
               <BrowserRouter>
                 <Routes>
-                  <Route path="/login" element={<div>Web Login - Not implemented yet</div>} />
+                  <Route path="/home" element={<Login />} />
                   <Route
                     path="/*"
                     element={
@@ -123,7 +122,6 @@ const App = () => {
                           <Route path="/master-data" element={<MasterData />} />
                           <Route path="/settings" element={<Settings />} />
                           <Route path="/cashier" element={<Cashier />} />
-                          <Route path="/finance" element={<Finance />} />
                           <Route path="/accounting" element={<Accounting />} />
                           <Route path="/suppliers" element={<Suppliers />} />
                           <Route path="*" element={<NotFound />} />

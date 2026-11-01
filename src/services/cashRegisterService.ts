@@ -500,24 +500,30 @@ class CashRegisterService {
     // Items
     transaction.items.forEach(item => {
       content += `${item.name}\n`;
-      content += `  ${item.quantity} x $${item.price.toFixed(2)} = $${item.total.toFixed(2)}\n`;
+      const priceFormatted = Math.round(item.price).toLocaleString('id-ID');
+      const totalFormatted = Math.round(item.total).toLocaleString('id-ID');
+      content += `  ${item.quantity} x Rp ${priceFormatted} = Rp ${totalFormatted}\n`;
     });
 
     content += '--------------------------------\n';
 
     // Totals
     content += commands.alignRight;
-    content += `Subtotal: $${transaction.subtotal.toFixed(2)}\n`;
-    content += `Tax: $${transaction.tax.toFixed(2)}\n`;
+    const subtotalFormatted = Math.round(transaction.subtotal).toLocaleString('id-ID');
+    const taxFormatted = Math.round(transaction.tax).toLocaleString('id-ID');
+    const totalFormatted = Math.round(transaction.total).toLocaleString('id-ID');
+    content += `Subtotal: Rp ${subtotalFormatted}\n`;
+    content += `Tax: Rp ${taxFormatted}\n`;
     content += commands.boldOn;
-    content += `TOTAL: $${transaction.total.toFixed(2)}\n`;
+    content += `TOTAL: Rp ${totalFormatted}\n`;
     content += commands.boldOff;
 
     // Payment
     content += commands.alignLeft;
     content += `Payment Method: ${transaction.paymentMethod.toUpperCase()}\n`;
     if (transaction.change > 0) {
-      content += `Change: $${transaction.change.toFixed(2)}\n`;
+      const changeFormatted = Math.round(transaction.change).toLocaleString('id-ID');
+      content += `Change: Rp ${changeFormatted}\n`;
     }
 
     // Footer
@@ -544,7 +550,8 @@ class CashRegisterService {
   }
 
   private async updateCustomerDisplay(config: CashRegisterConfig, total: number): Promise<void> {
-    console.log(`Updating customer display: $${total.toFixed(2)}`);
+    const totalFormatted = Math.round(total).toLocaleString('id-ID');
+    console.log(`Updating customer display: Rp ${totalFormatted}`);
     await new Promise(resolve => setTimeout(resolve, 300));
     console.log('Customer display updated');
   }

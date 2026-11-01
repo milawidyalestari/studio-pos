@@ -12,6 +12,9 @@ import { SearchAndFilter } from './SearchAndFilter';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
 import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 interface EmployeesTabProps {
   searchTerm: string;
@@ -21,7 +24,15 @@ interface EmployeesTabProps {
 
 interface Position { id: string; name: string; }
 
-const initialForm = { kode: '', nama: '', posisi: '', status: 'Aktif' };
+interface EmployeeForm {
+  id?: string;
+  kode: string;
+  nama: string;
+  posisi: string;
+  status: string;
+}
+
+const initialForm: EmployeeForm = { kode: '', nama: '', posisi: '', status: 'Aktif' };
 
 // Helper untuk generate ID karyawan otomatis
 function generateEmployeeId(existing: string[]): string {
@@ -56,7 +67,7 @@ export const EmployeesTab: React.FC<EmployeesTabProps> = ({
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(false);
   const [showModal, setShowModal] = useState(false);
-  const [form, setForm] = useState(initialForm);
+  const [form, setForm] = useState<EmployeeForm>(initialForm);
   const [error, setError] = useState('');
   const [positions, setPositions] = useState<Position[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -112,7 +123,7 @@ export const EmployeesTab: React.FC<EmployeesTabProps> = ({
       setError('Semua field wajib diisi');
       return;
     }
-    const status: 'Aktif' | 'Tidak Aktif' = form.status === 'Tidak Aktif' ? 'Tidak Aktif' : 'Aktif';
+    const status: 'Aktif' | 'Tidak Aktif' | 'Cuti' = form.status as 'Aktif' | 'Tidak Aktif' | 'Cuti';
     try {
       if (form.id) {
         // Edit
@@ -273,6 +284,7 @@ export const EmployeesTab: React.FC<EmployeesTabProps> = ({
                   if (statusFilter === 'all') return true;
                   if (statusFilter === 'active') return employee.status === 'Aktif';
                   if (statusFilter === 'inactive') return employee.status === 'Tidak Aktif';
+                  if (statusFilter === 'cuti') return employee.status === 'Cuti';
                   return true;
                 })
                 .filter((employee) => {
@@ -309,34 +321,64 @@ export const EmployeesTab: React.FC<EmployeesTabProps> = ({
               <DialogTitle>{form.id ? 'Edit Karyawan' : 'Tambah Karyawan'}</DialogTitle>
             </DialogHeader>
             <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium mb-1">ID Karyawan</label>
-                <input name="kode" value={form.kode} readOnly className="border rounded px-3 py-2 w-full bg-gray-100 cursor-not-allowed" />
+              <div className="space-y-2">
+                <Label htmlFor="kode">ID Karyawan</Label>
+                <Input 
+                  id="kode"
+                  name="kode" 
+                  value={form.kode} 
+                  readOnly 
+                  className="bg-gray-100 cursor-not-allowed" 
+                />
               </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Nama</label>
-                <input name="nama" value={form.nama} onChange={handleFormChange} className="border rounded px-3 py-2 w-full" />
+              <div className="space-y-2">
+                <Label htmlFor="nama">Nama</Label>
+                <Input 
+                  id="nama"
+                  name="nama" 
+                  value={form.nama} 
+                  onChange={handleFormChange} 
+                  placeholder="Masukkan nama karyawan"
+                />
               </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Posisi</label>
-                <select name="posisi" value={form.posisi} onChange={handleFormChange} className="border rounded px-3 py-2 w-full">
-                  <option value="">Pilih Posisi</option>
-                  {positions.map(pos => (
-                    <option key={pos.id} value={pos.name}>{pos.name}</option>
-                  ))}
-                </select>
+              <div className="space-y-2">
+                <Label htmlFor="posisi">Posisi</Label>
+                <Select 
+                  name="posisi" 
+                  value={form.posisi} 
+                  onValueChange={(value) => setForm({ ...form, posisi: value })}
+                >
+                  <SelectTrigger id="posisi">
+                    <SelectValue placeholder="Pilih Posisi" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {positions.map(pos => (
+                      <SelectItem key={pos.id} value={pos.name}>{pos.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Status</label>
-                <select name="status" value={form.status} onChange={handleFormChange} className="border rounded px-3 py-2 w-full">
-                  <option value="Aktif">Aktif</option>
-                  <option value="Tidak Aktif">Tidak Aktif</option>
-                </select>
+              <div className="space-y-2">
+                <Label htmlFor="status">Status</Label>
+                <Select 
+                  name="status" 
+                  value={form.status} 
+                  onValueChange={(value) => setForm({ ...form, status: value })}
+                >
+                  <SelectTrigger id="status">
+                    <SelectValue placeholder="Pilih Status" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Aktif">Aktif</SelectItem>
+                    <SelectItem value="Tidak Aktif">Tidak Aktif</SelectItem>
+                    <SelectItem value="Cuti">Cuti</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               {error && <div className="text-red-500 text-sm">{error}</div>}
               <div className="flex justify-end gap-2 pt-4">
-                <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 rounded bg-gray-200">Batal</button>
-                <button type="submit" className="px-4 py-2 rounded bg-[#0050C8] text-white">Simpan</button>
+                <Button type="button" variant="outline" onClick={() => setShowModal(false)}>Batal</Button>
+                <Button type="submit">Simpan</Button>
               </div>
             </form>
           </DialogContent>

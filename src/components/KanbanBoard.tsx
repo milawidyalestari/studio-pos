@@ -1,12 +1,18 @@
 import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { DragDropContext, DropResult, DragUpdate } from 'react-beautiful-dnd';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import KanbanColumn from './kanban/KanbanColumn';
 import AddColumnDialog from './kanban/AddColumnDialog';
 import AddColumnButton from './kanban/AddColumnButton';
 import { KanbanColumn as KanbanColumnType, KanbanBoardProps, DEFAULT_COLUMNS } from './kanban/KanbanTypes';
 import { useOrderStatus } from '@/hooks/useOrderStatus';
 import { useProducts } from '@/hooks/useProducts';
+import { usePaymentTypes } from '@/hooks/usePaymentTypes';
 import { Employee, OrderWithItems, Order } from '@/types';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 interface KanbanBoardWithEmployeesProps extends KanbanBoardProps {
   employees?: Employee[];
@@ -37,7 +43,7 @@ function mapOrderWithItemsToOrder(order: OrderWithItems, employeeMap: Map<string
   } else if (order.desainer_id && employeeMap.has(order.desainer_id)) {
     designer = { name: employeeMap.get(order.desainer_id)!.nama };
   }
-  
+
   // Get status dengan prioritas yang benar
   let status = 'Design'; // default
   if (order.order_statuses && order.order_statuses.name) {
@@ -48,7 +54,7 @@ function mapOrderWithItemsToOrder(order: OrderWithItems, employeeMap: Map<string
       status = statusObj.name;
     }
   }
-  
+
   return {
     id: order.id,
     orderNumber: order.order_number || '-',
@@ -75,16 +81,16 @@ function getDeadlinePriority(estimatedDate: string): number {
   if (!estimatedDate || estimatedDate === '-') {
     return 999; // No deadline = lowest priority
   }
-  
+
   const deadline = new Date(estimatedDate);
   if (isNaN(deadline.getTime())) {
     return 999; // Invalid date = lowest priority
   }
-  
+
   const today = new Date();
   const diffTime = deadline.getTime() - today.getTime();
   const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-  
+
   // Priority system:
   // 1. Overdue (negative days) - highest priority (0-99)
   // 2. Today (0 days) - high priority (100-199)
@@ -93,7 +99,7 @@ function getDeadlinePriority(estimatedDate: string): number {
   // 5. Next week (8-14 days) - low-medium priority (400-499)
   // 6. Later (15+ days) - low priority (500+)
   // 7. No deadline - lowest priority (999)
-  
+
   if (diffDays < 0) {
     // Overdue - more overdue = higher priority
     return Math.abs(diffDays);
@@ -120,12 +126,12 @@ function sortOrdersByDeadline(orders: Order[]): Order[] {
   return [...orders].sort((a, b) => {
     const priorityA = getDeadlinePriority(a.estimatedDate);
     const priorityB = getDeadlinePriority(b.estimatedDate);
-    
+
     // Lower number = higher priority
     if (priorityA !== priorityB) {
       return priorityA - priorityB;
     }
-    
+
     // If same priority, sort by creation date (newest first)
     const dateA = new Date(a.created_at || a.date);
     const dateB = new Date(b.created_at || b.date);
@@ -133,11 +139,11 @@ function sortOrdersByDeadline(orders: Order[]): Order[] {
   });
 }
 
-const KanbanBoard = ({ 
-  orders, 
-  onDragEnd, 
-  onOrderClick, 
-  onEditOrder, 
+const KanbanBoard = ({
+  orders,
+  onDragEnd,
+  onOrderClick,
+  onEditOrder,
   onDeleteOrder,
   onUpdateOrderStatus,
   onPrintNota,
@@ -148,15 +154,24 @@ const KanbanBoard = ({
   const [showAddColumn, setShowAddColumn] = useState(false);
   const { data: products } = useProducts();
   const [newColumnTitle, setNewColumnTitle] = useState('');
-  const [columnOrderSequence, setColumnOrderSequence] = useState<{[columnId: string]: string[]}>({});
+  const [columnOrderSequence, setColumnOrderSequence] = useState<{ [columnId: string]: string[] }>({});
   const [isUpdating, setIsUpdating] = useState<string | null>(null);
-  
+
+  // Status for Pelunasan Modal
+  const [showPelunasanModal, setShowPelunasanModal] = useState(false);
+  const [selectedOrderForPelunasan, setSelectedOrderForPelunasan] = useState<OrderWithItems | null>(null);
+  const [pelunasanAmount, setPelunasanAmount] = useState<number>(0);
+  const [paymentMethodId, setPaymentMethodId] = useState<string>('');
+
+  const { data: paymentTypes, isLoading: isLoadingPaymentTypes } = usePaymentTypes();
+
   // Generate columns dynamically from database statuses
   const columns = useMemo<KanbanColumnType[]>(() => {
     if (!statuses || statuses.length === 0) {
       return DEFAULT_COLUMNS;
     }
     return statuses
+      .filter(status => status.name !== 'Selesai-Diambil') // Hide Selesai-Diambil column
       .sort((a, b) => (a.display_order || 0) - (b.display_order || 0))
       .map(status => ({
         id: status.name,
@@ -166,14 +181,14 @@ const KanbanBoard = ({
       }));
   }, [statuses]);
   const hasInitialized = useRef(false);
-  const columnRefs = useRef<{[key: string]: HTMLDivElement | null}>({});
+  const columnRefs = useRef<{ [key: string]: HTMLDivElement | null }>({});
 
   // --- ALTERNATIVE HORIZONTAL SCROLL EVENT HANDLERS ---
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const isDraggingRef = useRef(false);
   const scrollTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const [isScrolling, setIsScrolling] = useState(false);
-  
+
   // Scroll configuration
   const SCROLL_ZONE_WIDTH = 10; // px
   const SCROLL_SPEED = 16; // px per interval
@@ -194,8 +209,8 @@ const KanbanBoard = ({
   // Sync columnOrderSequence jika orders berubah
   useEffect(() => {
     if (!hasInitialized.current && orders.length > 0) {
-      const sequences: {[columnId: string]: string[]} = {};
-      const statusGroups: {[status: string]: OrderWithItems[]} = {};
+      const sequences: { [columnId: string]: string[] } = {};
+      const statusGroups: { [status: string]: OrderWithItems[] } = {};
       orders.forEach(order => {
         const status = getOrderStatus(order);
         if (!statusGroups[status]) statusGroups[status] = [];
@@ -250,23 +265,23 @@ const KanbanBoard = ({
     }
 
     setColumnOrderSequence(newSequences);
-    
+
     // Update localOrders secara optimistik dengan status yang benar
     setLocalOrders(prev => {
       const updated = [...prev];
       const movedIdx = updated.findIndex(o => o.id === draggableId);
       if (movedIdx === -1) return updated;
-      
+
       // Cari status_id yang sesuai dengan newStatus
       const statusObj = statuses?.find(s => s.name === newStatus);
       const newStatusId = statusObj ? statusObj.id : null;
-      
-      const movedOrder = { 
-        ...updated[movedIdx], 
+
+      const movedOrder = {
+        ...updated[movedIdx],
         status_id: newStatusId ? String(newStatusId) : updated[movedIdx].status_id,
         order_statuses: statusObj ? { id: statusObj.id, name: statusObj.name } : updated[movedIdx].order_statuses
       };
-      
+
       updated.splice(movedIdx, 1);
       // Cari index tujuan di localOrders
       const destIdx = updated.findIndex(o => o.id === (newSequences[newStatus][destination.index]));
@@ -296,24 +311,24 @@ const KanbanBoard = ({
   }, [columnOrderSequence, statuses, onUpdateOrderStatus, onDragEnd]);
 
   // --- ALTERNATIVE SCROLL FUNCTIONS ---
-  
+
   // Method 1: Mouse-based scroll detection
   const handleMouseMove = useCallback((e: MouseEvent) => {
     if (!isDraggingRef.current || !scrollContainerRef.current) return;
-    
+
     const container = scrollContainerRef.current;
     const rect = container.getBoundingClientRect();
     const mouseX = e.clientX;
-    
+
     // Clear existing scroll timeout
     if (scrollTimeoutRef.current) {
       clearTimeout(scrollTimeoutRef.current);
     }
-    
+
     // Check if mouse is in scroll zones
     const isInLeftZone = mouseX - rect.left < SCROLL_ZONE_WIDTH;
     const isInRightZone = rect.right - mouseX < SCROLL_ZONE_WIDTH;
-    
+
     if (isInLeftZone && container.scrollLeft > 0) {
       setIsScrolling(true);
       scrollTimeoutRef.current = setTimeout(() => {
@@ -342,16 +357,16 @@ const KanbanBoard = ({
   // Method 2: Touch-based scroll for mobile
   const handleTouchMove = useCallback((e: TouchEvent) => {
     if (!isDraggingRef.current || !scrollContainerRef.current) return;
-    
+
     const container = scrollContainerRef.current;
     const rect = container.getBoundingClientRect();
     const touch = e.touches[0];
     const touchX = touch.clientX;
-    
+
     // Check if touch is in scroll zones
     const isInLeftZone = touchX - rect.left < SCROLL_ZONE_WIDTH;
     const isInRightZone = rect.right - touchX < SCROLL_ZONE_WIDTH;
-    
+
     if (isInLeftZone && container.scrollLeft > 0) {
       container.scrollLeft -= SCROLL_SPEED * 2; // Faster for touch
     } else if (isInRightZone && container.scrollLeft < container.scrollWidth - container.clientWidth) {
@@ -362,9 +377,9 @@ const KanbanBoard = ({
   // Method 3: Keyboard navigation
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     if (!isDraggingRef.current || !scrollContainerRef.current) return;
-    
+
     const container = scrollContainerRef.current;
-    
+
     switch (e.key) {
       case 'ArrowLeft':
         e.preventDefault();
@@ -388,10 +403,10 @@ const KanbanBoard = ({
   // Method 4: Wheel-based scroll
   const handleWheel = useCallback((e: WheelEvent) => {
     if (!isDraggingRef.current || !scrollContainerRef.current) return;
-    
+
     e.preventDefault();
     const container = scrollContainerRef.current;
-    
+
     // Horizontal scroll with wheel
     if (e.deltaX !== 0) {
       container.scrollLeft += e.deltaX;
@@ -404,7 +419,7 @@ const KanbanBoard = ({
   // Method 5: Intersection Observer for auto-scroll
   const handleIntersection = useCallback((entries: IntersectionObserverEntry[]) => {
     if (!isDraggingRef.current) return;
-    
+
     entries.forEach(entry => {
       if (entry.isIntersecting) {
         // Column is visible, no need to scroll
@@ -416,23 +431,23 @@ const KanbanBoard = ({
   // Combined drag start handler
   const handleDragStart = useCallback((start: any) => {
     isDraggingRef.current = true;
-    
+
     // Add all event listeners
     document.addEventListener('mousemove', handleMouseMove);
     document.addEventListener('touchmove', handleTouchMove);
     document.addEventListener('keydown', handleKeyDown);
     document.addEventListener('wheel', handleWheel, { passive: false });
-    
+
     // Setup intersection observer
     const observer = new IntersectionObserver(handleIntersection, {
       root: scrollContainerRef.current,
       threshold: 0.1
     });
-    
+
     // Observe all columns
     const columns = scrollContainerRef.current?.querySelectorAll('[data-rbd-droppable-id]');
     columns?.forEach(column => observer.observe(column));
-    
+
     return () => {
       observer.disconnect();
     };
@@ -442,18 +457,18 @@ const KanbanBoard = ({
   const handleDragEndWrapper = useCallback(async (result: DropResult) => {
     isDraggingRef.current = false;
     setIsScrolling(false);
-    
+
     // Remove all event listeners
     document.removeEventListener('mousemove', handleMouseMove);
     document.removeEventListener('touchmove', handleTouchMove);
     document.removeEventListener('keydown', handleKeyDown);
     document.removeEventListener('wheel', handleWheel);
-    
+
     // Clear any pending scroll timeout
     if (scrollTimeoutRef.current) {
       clearTimeout(scrollTimeoutRef.current);
     }
-    
+
     // Call original handleDragEnd
     await handleDragEnd(result);
   }, [handleMouseMove, handleTouchMove, handleKeyDown, handleWheel, handleDragEnd]);
@@ -482,20 +497,57 @@ const KanbanBoard = ({
   const handleMarkAsTaken = async (orderId: string) => {
     const diambilStatus = statuses?.find(s => s.name === 'Selesai-Diambil');
     if (!diambilStatus) {
-      // Toast error dihapus untuk menghindari notifikasi yang mengganggu
       return;
     }
+
+    // Check if order needs pelunasan (typecast to any since our global type hasn't been updated with down_payment)
+    const order = orders.find(o => o.id === orderId) as any;
+    if (!order) return;
+
+    const totalAmount = order.total_amount || 0;
+    const dp = Number(order.down_payment) || 0;
+    const pelunasan = Number(order.pelunasan) || 0;
+    const remaining = Math.max(0, totalAmount - dp - pelunasan);
+
+    if (remaining > 0) {
+      setSelectedOrderForPelunasan(order);
+      setPelunasanAmount(remaining);
+      setPaymentMethodId(''); // Reset selection
+      setShowPelunasanModal(true);
+      return; // Stop and wait for modal submit
+    }
+
+    // Process immediately if fully paid
+    processTakeOrder(orderId, String(diambilStatus.id));
+  };
+
+  const processTakeOrder = async (orderId: string, statusId: string, pelunasanAmt?: number, paymentMethodId?: string) => {
     setIsUpdating(orderId);
     try {
       if (onUpdateOrderStatus) {
-        await onUpdateOrderStatus(orderId, String(diambilStatus.id));
+        await onUpdateOrderStatus(orderId, statusId, pelunasanAmt, paymentMethodId);
       }
-      // Toast success dihapus untuk menghindari notifikasi yang mengganggu
     } catch (error) {
-      // Toast error dihapus untuk menghindari notifikasi yang mengganggu
+      console.error(error);
     } finally {
       setIsUpdating(null);
     }
+  };
+
+  const handleSubmitPelunasan = () => {
+    if (!selectedOrderForPelunasan) return;
+    if (!paymentMethodId) {
+      // Optional: bisa ditambahkan validasi wajib pilih metode pembayaran di sini
+      // Untuk sekarang, kita izinkan submit tanpa metode spesifik atau bisa diblok:
+      // return toast({ title: 'Gagal', description: 'Pilih metode pembayaran terlebih dahulu', variant: 'destructive' });
+    }
+
+    const diambilStatus = statuses?.find(s => s.name === 'Selesai-Diambil');
+    if (!diambilStatus) return;
+
+    processTakeOrder(selectedOrderForPelunasan.id, String(diambilStatus.id), pelunasanAmount, paymentMethodId || undefined);
+    setShowPelunasanModal(false);
+    setSelectedOrderForPelunasan(null);
   };
 
   // Cleanup effect
@@ -514,16 +566,15 @@ const KanbanBoard = ({
 
   return (
     <div style={{ overflow: 'visible' }}>
-      <DragDropContext 
+      <DragDropContext
         onDragEnd={handleDragEndWrapper}
         onDragStart={handleDragStart}
       >
         <div
           ref={scrollContainerRef}
-          className={`kanban-scroll-container flex gap-6 overflow-x-scroll p-8 bg-gray-50 relative ${
-            isScrolling ? 'scroll-indicator' : ''
-          }`}
-          style={{ 
+          className={`kanban-scroll-container flex gap-6 overflow-x-scroll p-8 bg-gray-50 relative ${isScrolling ? 'scroll-indicator' : ''
+            }`}
+          style={{
             WebkitOverflowScrolling: 'touch',
             scrollBehavior: 'smooth',
             overflowX: 'scroll',
@@ -539,10 +590,10 @@ const KanbanBoard = ({
                 estimatedDate: order.estimasi || order.estimatedDate || '',
                 items: order.items || (order.order_items
                   ? order.order_items.map(item => {
-                      // Cari nama produk berdasarkan item_name (kode produk)
-                      const product = products?.find(p => p.kode === (item.item_name || item.name || item.title));
-                      return product?.nama || item.item_name || item.name || item.title || 'Item tidak diketahui';
-                    })
+                    // Cari nama produk berdasarkan item_name (kode produk)
+                    const product = products?.find(p => p.kode === (item.item_name || item.name || item.title));
+                    return product?.nama || item.item_name || item.name || item.title || 'Item tidak diketahui';
+                  })
                   : []),
                 created_at: order.created_at,
                 designer: order.designer
@@ -583,6 +634,72 @@ const KanbanBoard = ({
         onAdd={handleAddColumn}
         onCancel={handleCloseAddColumn}
       />
+
+      <Dialog open={showPelunasanModal} onOpenChange={setShowPelunasanModal}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="sr-only">Pelunasan</DialogTitle>
+          </DialogHeader>
+          <div className="grid gap-4 py-4">
+            <div className="grid gap-2">
+              <div className="flex items-center justify-between">
+                <Label htmlFor="pelunasanAmount">Nominal Pelunasan (Rp)</Label>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-gray-500">Lunas?</span>
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 rounded border-gray-300"
+                    onChange={(e) => {
+                      if (e.target.checked && selectedOrderForPelunasan) {
+                        const sisa =
+                          selectedOrderForPelunasan.total_amount! -
+                          (Number((selectedOrderForPelunasan as any).down_payment) || 0) -
+                          (Number((selectedOrderForPelunasan as any).pelunasan) || 0);
+                        setPelunasanAmount(sisa);
+                      }
+                    }}
+                  />
+                </div>
+              </div>
+              <Input
+                id="pelunasanAmount"
+                type="number"
+                value={pelunasanAmount}
+                onChange={(e) => setPelunasanAmount(Number(e.target.value))}
+                autoFocus
+              />
+              {selectedOrderForPelunasan && (
+                <p className="text-sm text-gray-500 mt-1">
+                  Sisa tagihan: Rp {(
+                    selectedOrderForPelunasan.total_amount! -
+                    (Number((selectedOrderForPelunasan as any).down_payment) || 0) -
+                    (Number((selectedOrderForPelunasan as any).pelunasan) || 0)
+                  ).toLocaleString('id-ID')}
+                </p>
+              )}
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="paymentMethod">Metode Pembayaran</Label>
+              <Select value={paymentMethodId} onValueChange={setPaymentMethodId}>
+                <SelectTrigger id="paymentMethod">
+                  <SelectValue placeholder={isLoadingPaymentTypes ? "Memuat metode..." : "Pilih Metode Pembayaran"} />
+                </SelectTrigger>
+                <SelectContent>
+                  {paymentTypes?.map((pt) => (
+                    <SelectItem key={pt.id} value={pt.id}>
+                      {pt.payment_method}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowPelunasanModal(false)}>Batal</Button>
+            <Button onClick={handleSubmitPelunasan}>Simpan & Selesai</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

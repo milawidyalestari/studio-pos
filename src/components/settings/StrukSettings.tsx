@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
-import { Save, Eye, FileText, Loader2, RefreshCw, Upload, X, Settings, Printer, Monitor, Wifi, Usb, TestTube } from 'lucide-react';
+import { Save, Eye, FileText, Loader2, RefreshCw, Upload, X, Settings, Printer } from 'lucide-react';
 import { SPKPreview, NotaPreview } from '../print/PrintPreviews';
 import { getStrukSettings, saveStrukSettings, resetStrukSettings, StrukSettingsData, syncBusinessInfoToNota } from '../../utils/strukSettings';
 
@@ -37,11 +37,11 @@ const CustomSPKPreview: React.FC<{ settings: StrukSettingsData; orderData: any; 
           {settings.spk.headerText}
         </div>
       )}
-      
+
       <div className="font-semibold text-base mb-2">
         {orderData?.orderNumber || 'SPK-001'}
       </div>
-      
+
       <div className="border-t border-b border-gray-300 py-2 my-2">
         <div className="flex justify-between text-sm">
           <span>Nama :</span>
@@ -56,10 +56,10 @@ const CustomSPKPreview: React.FC<{ settings: StrukSettingsData; orderData: any; 
           <span className="text-right">{new Date().toLocaleDateString('id-ID')}</span>
         </div>
       </div>
-      
+
       {/* Items */}
       <div className="text-left">
-        <div className="font-semibold text-sm mb-2">Items:</div>
+        <div className="font-semibold text-sm mb-2">Nama Bahan:</div>
         {orderList?.map((item, index) => (
           <div key={index} className="mb-2 text-left">
             <div className="font-medium text-sm">{item.item}</div>
@@ -73,7 +73,7 @@ const CustomSPKPreview: React.FC<{ settings: StrukSettingsData; orderData: any; 
           </div>
         ))}
       </div>
-      
+
       <div className="border-t border-gray-300 pt-2 mt-2">
         <div className="flex justify-between text-sm">
           <span>Kom :</span>
@@ -95,7 +95,7 @@ const CustomStrukPreview: React.FC<{ settings: StrukSettingsData; orderData: any
   const downPayment = orderData?.downPayment || 0;
   const pelunasan = orderData?.pelunasan || 0;
   const remaining = total - downPayment - pelunasan;
-  
+
   return (
     <div className="w-full space-y-2">
       {/* Logo */}
@@ -104,28 +104,28 @@ const CustomStrukPreview: React.FC<{ settings: StrukSettingsData; orderData: any
           <img src={settings.struk.logo.url} alt="Logo" className="h-12 mx-auto object-contain" />
         </div>
       )}
-      
+
       {/* Header */}
       {settings.struk.showHeader && (
         <div className="text-center font-bold text-base mb-2">
           {settings.struk.headerText}
         </div>
       )}
-      
+
       {/* Business Info */}
       {settings.struk.showBusinessInfo && (
         <div className="text-center text-xs text-gray-600 space-y-1 mb-2">
           {settings.struk.businessInfo?.name && <div className="font-semibold">{settings.struk.businessInfo.name}</div>}
-          {settings.struk.businessInfo?.address && <div>{settings.struk.businessInfo.address}</div>}
+          {settings.struk.businessInfo?.address && <div style={{ whiteSpace: 'pre-wrap' }}>{settings.struk.businessInfo.address}</div>}
           {settings.struk.businessInfo?.phone && <div>{settings.struk.businessInfo.phone}</div>}
           {settings.struk.businessInfo?.website && <div>{settings.struk.businessInfo.website}</div>}
         </div>
       )}
-      
+
       <div className="text-center text-xs text-gray-600 mb-2">
         {new Date().toLocaleDateString('id-ID')} {new Date().toLocaleTimeString('id-ID')}
       </div>
-      
+
       {/* Customer & Order Info */}
       <div className="border-t border-b border-gray-300 py-2 my-2">
         <div className="flex justify-between text-sm">
@@ -141,7 +141,7 @@ const CustomStrukPreview: React.FC<{ settings: StrukSettingsData; orderData: any
           <span className="text-right font-semibold">{new Date().toLocaleDateString('id-ID')}</span>
         </div>
       </div>
-      
+
       {/* Items */}
       <div className="text-left">
         <div className="font-semibold text-sm mb-2">Items:</div>
@@ -156,40 +156,40 @@ const CustomStrukPreview: React.FC<{ settings: StrukSettingsData; orderData: any
                 )}
               </div>
               <div className="flex justify-between text-xs">
-                <span>@{item.quantity} x {new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(unitPrice)}</span>
-                <span className="text-right">{new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(item.subTotal)}</span>
+                <span>@{item.quantity} x Rp {unitPrice.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
+                <span className="text-right">Rp {item.subTotal.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
               </div>
             </div>
           );
         })}
       </div>
-      
+
       {/* Financial Summary */}
       <div className="border-t border-gray-300 pt-2 mt-2">
         <div className="flex justify-between text-sm">
           <span className="font-semibold">Subtotal:</span>
-          <span className="text-right">{new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(subtotal)}</span>
+          <span className="text-right">Rp {subtotal.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
         </div>
         <div className="flex justify-between text-sm">
           <span className="font-semibold">Desain:</span>
-          <span className="text-right">{new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(orderData?.desain || 0)}</span>
+          <span className="text-right">Rp {(orderData?.desain || 0).toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
         </div>
         <div className="flex justify-between text-sm">
           <span className="font-semibold">Biaya Lainnya:</span>
-          <span className="text-right">{new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(orderData?.biayaLainnya || 0)}</span>
+          <span className="text-right">Rp {(orderData?.biayaLainnya || 0).toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
         </div>
         <div className="flex justify-between text-sm">
           <span className="font-semibold">Down Payment:</span>
-          <span className="text-right">{new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(downPayment)}</span>
+          <span className="text-right">Rp {downPayment.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
         </div>
         <div className="flex justify-between text-sm">
           <span className="font-semibold">Sisa:</span>
           <span className="text-right font-semibold">
-            {remaining <= 0 ? 'LUNAS' : new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(Math.max(0, remaining))}
+            {remaining <= 0 ? 'LUNAS' : `Rp ${Math.max(0, remaining).toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`}
           </span>
         </div>
       </div>
-      
+
       {/* Payment Details */}
       <div className="pt-2 mt-2">
         <div className="flex justify-between text-sm">
@@ -201,17 +201,17 @@ const CustomStrukPreview: React.FC<{ settings: StrukSettingsData; orderData: any
           <span className="text-right">Cashier</span>
         </div>
       </div>
-      
+
       {/* Logo Lunas */}
       {settings.struk.lunasLogo?.url && (
         <div className="text-center mt-4">
           <img src={settings.struk.lunasLogo.url} alt="Lunas" className="h-12 mx-auto object-contain opacity-90" />
         </div>
       )}
-      
+
       {/* Footer */}
       {settings.struk.showFooter && (
-        <div className="text-center text-xs text-gray-600 mt-2">
+        <div className="text-center text-xs text-gray-600 mt-2" style={{ whiteSpace: 'pre-wrap' }}>
           {settings.struk.footerText}
         </div>
       )}
@@ -253,23 +253,9 @@ export const StrukSettings = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [logoPreview, setLogoPreview] = useState<string>('');
   const [lunasLogoPreview, setLunasLogoPreview] = useState<string>('');
-  
-  // Thermal Printer Settings State
-  const [printerSettings, setPrinterSettings] = useState({
-    connectionType: 'usb', // 'usb', 'network', 'bluetooth'
-    printerName: '',
-    ipAddress: '',
-    port: 9100,
-    bluetoothAddress: '',
-    paperWidth: 80, // mm
-    printDensity: 'normal', // 'light', 'normal', 'dark'
-    autoCut: true,
-    testPrint: false
-  });
 
   useEffect(() => {
     loadSettings();
-    loadPrinterSettings();
   }, []);
 
   const loadSettings = async () => {
@@ -277,7 +263,7 @@ export const StrukSettings = () => {
     try {
       const savedSettings = getStrukSettings();
       setSettings(savedSettings);
-      
+
       if (savedSettings.struk?.logo?.url) {
         setLogoPreview(savedSettings.struk.logo.url);
       }
@@ -300,7 +286,10 @@ export const StrukSettings = () => {
     setIsSaving(true);
     try {
       saveStrukSettings(settings);
-      
+
+      // Dispatch custom event to notify TitleBar about logo update
+      window.dispatchEvent(new Event('strukSettingsUpdated'));
+
       // Always sync business info to nota settings when saving
       if (settings.struk.showBusinessInfo) {
         const syncSuccess = syncBusinessInfoToNota(settings);
@@ -339,6 +328,10 @@ export const StrukSettings = () => {
     setSettings(defaultSettings);
     setLogoPreview('');
     setLunasLogoPreview('');
+
+    // Dispatch custom event to notify TitleBar about logo removal
+    window.dispatchEvent(new Event('strukSettingsUpdated'));
+
     toast({
       title: "Berhasil",
       description: "Pengaturan direset ke default",
@@ -406,44 +399,6 @@ export const StrukSettings = () => {
     }
   };
 
-  // Thermal Printer Functions
-  const handlePrinterTest = async () => {
-    try {
-      setPrinterSettings(prev => ({ ...prev, testPrint: true }));
-      
-      // Simulate printer test
-      await new Promise(resolve => setTimeout(resolve, 2000));
-      
-      toast({
-        title: "Test Print Berhasil",
-        description: "Printer thermal berhasil dikonfigurasi dan test print berhasil",
-      });
-    } catch (error) {
-      toast({
-        title: "Test Print Gagal",
-        description: "Gagal melakukan test print. Periksa koneksi printer.",
-        variant: "destructive"
-      });
-    } finally {
-      setPrinterSettings(prev => ({ ...prev, testPrint: false }));
-    }
-  };
-
-  const savePrinterSettings = () => {
-    // Save printer settings to localStorage
-    localStorage.setItem('thermalPrinterSettings', JSON.stringify(printerSettings));
-    toast({
-      title: "Berhasil",
-      description: "Pengaturan printer thermal berhasil disimpan",
-    });
-  };
-
-  const loadPrinterSettings = () => {
-    const saved = localStorage.getItem('thermalPrinterSettings');
-    if (saved) {
-      setPrinterSettings(JSON.parse(saved));
-    }
-  };
 
   if (isLoading) {
     return (
@@ -622,7 +577,7 @@ export const StrukSettings = () => {
           {settings.struk.showBusinessInfo && (
             <div className="space-y-4 p-4 bg-gray-50 rounded-lg">
               <Label className="text-base font-semibold">Informasi Bisnis</Label>
-              
+
               <div className="space-y-2">
                 <Label htmlFor="business-name">Nama Bisnis *</Label>
                 <Input
@@ -633,9 +588,9 @@ export const StrukSettings = () => {
                       ...prev,
                       struk: {
                         ...prev.struk,
-                        businessInfo: { 
+                        businessInfo: {
                           ...prev.struk.businessInfo,
-                          name: e.target.value 
+                          name: e.target.value
                         }
                       }
                     }))
@@ -654,9 +609,9 @@ export const StrukSettings = () => {
                       ...prev,
                       struk: {
                         ...prev.struk,
-                        businessInfo: { 
+                        businessInfo: {
                           ...prev.struk.businessInfo,
-                          address: e.target.value 
+                          address: e.target.value
                         }
                       }
                     }))
@@ -677,9 +632,9 @@ export const StrukSettings = () => {
                         ...prev,
                         struk: {
                           ...prev.struk,
-                          businessInfo: { 
+                          businessInfo: {
                             ...prev.struk.businessInfo,
-                            phone: e.target.value 
+                            phone: e.target.value
                           }
                         }
                       }))
@@ -697,9 +652,9 @@ export const StrukSettings = () => {
                         ...prev,
                         struk: {
                           ...prev.struk,
-                          businessInfo: { 
+                          businessInfo: {
                             ...prev.struk.businessInfo,
-                            website: e.target.value 
+                            website: e.target.value
                           }
                         }
                       }))
@@ -819,189 +774,6 @@ export const StrukSettings = () => {
         </CardContent>
       </Card>
 
-      {/* Thermal Printer Settings Section */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Monitor className="h-5 w-5 text-green-600" />
-            Pengaturan Printer Thermal
-          </CardTitle>
-          <CardDescription>
-            Konfigurasi koneksi dan pengaturan printer thermal untuk mencetak struk
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          {/* Connection Type */}
-          <div className="space-y-3">
-            <Label className="text-base font-semibold">Tipe Koneksi</Label>
-            <div className="grid grid-cols-3 gap-4">
-              <div 
-                className={`p-4 border-2 rounded-lg cursor-pointer transition-colors ${
-                  printerSettings.connectionType === 'usb' 
-                    ? 'border-blue-500 bg-blue-50' 
-                    : 'border-gray-200 hover:border-gray-300'
-                }`}
-                onClick={() => setPrinterSettings(prev => ({ ...prev, connectionType: 'usb' }))}
-              >
-                <div className="flex flex-col items-center space-y-2">
-                  <Usb className="h-6 w-6 text-gray-600" />
-                  <span className="text-sm font-medium">USB</span>
-                  <span className="text-xs text-gray-500 text-center">Koneksi langsung via USB</span>
-                </div>
-              </div>
-              <div 
-                className={`p-4 border-2 rounded-lg cursor-pointer transition-colors ${
-                  printerSettings.connectionType === 'network' 
-                    ? 'border-blue-500 bg-blue-50' 
-                    : 'border-gray-200 hover:border-gray-300'
-                }`}
-                onClick={() => setPrinterSettings(prev => ({ ...prev, connectionType: 'network' }))}
-              >
-                <div className="flex flex-col items-center space-y-2">
-                  <Wifi className="h-6 w-6 text-gray-600" />
-                  <span className="text-sm font-medium">Network</span>
-                  <span className="text-xs text-gray-500 text-center">Koneksi via jaringan</span>
-                </div>
-              </div>
-              <div 
-                className={`p-4 border-2 rounded-lg cursor-pointer transition-colors ${
-                  printerSettings.connectionType === 'bluetooth' 
-                    ? 'border-blue-500 bg-blue-50' 
-                    : 'border-gray-200 hover:border-gray-300'
-                }`}
-                onClick={() => setPrinterSettings(prev => ({ ...prev, connectionType: 'bluetooth' }))}
-              >
-                <div className="flex flex-col items-center space-y-2">
-                  <Wifi className="h-6 w-6 text-gray-600" />
-                  <span className="text-sm font-medium">Bluetooth</span>
-                  <span className="text-xs text-gray-500 text-center">Koneksi nirkabel</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Connection Settings */}
-          <div className="space-y-4">
-            <Label className="text-base font-semibold">Pengaturan Koneksi</Label>
-            
-            {/* USB Settings */}
-            {printerSettings.connectionType === 'usb' && (
-              <div className="space-y-2">
-                <Label htmlFor="printer-name">Nama Printer</Label>
-                <Input
-                  id="printer-name"
-                  value={printerSettings.printerName}
-                  onChange={(e) => setPrinterSettings(prev => ({ ...prev, printerName: e.target.value }))}
-                  placeholder="Contoh: EPSON TM-T20"
-                />
-                <p className="text-xs text-gray-500">Pilih printer thermal yang terhubung via USB</p>
-              </div>
-            )}
-
-            {/* Network Settings */}
-            {printerSettings.connectionType === 'network' && (
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="ip-address">Alamat IP</Label>
-                  <Input
-                    id="ip-address"
-                    value={printerSettings.ipAddress}
-                    onChange={(e) => setPrinterSettings(prev => ({ ...prev, ipAddress: e.target.value }))}
-                    placeholder="192.168.1.100"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="port">Port</Label>
-                  <Input
-                    id="port"
-                    type="number"
-                    value={printerSettings.port}
-                    onChange={(e) => setPrinterSettings(prev => ({ ...prev, port: parseInt(e.target.value) || 9100 }))}
-                    placeholder="9100"
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* Bluetooth Settings */}
-            {printerSettings.connectionType === 'bluetooth' && (
-              <div className="space-y-2">
-                <Label htmlFor="bluetooth-address">Alamat Bluetooth</Label>
-                <Input
-                  id="bluetooth-address"
-                  value={printerSettings.bluetoothAddress}
-                  onChange={(e) => setPrinterSettings(prev => ({ ...prev, bluetoothAddress: e.target.value }))}
-                  placeholder="00:11:22:33:44:55"
-                />
-                <p className="text-xs text-gray-500">Masukkan MAC address printer Bluetooth</p>
-              </div>
-            )}
-          </div>
-
-          {/* Printer Settings */}
-          <div className="space-y-4">
-            <Label className="text-base font-semibold">Pengaturan Printer</Label>
-            
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="paper-width">Lebar Kertas (mm)</Label>
-                <Input
-                  id="paper-width"
-                  type="number"
-                  value={printerSettings.paperWidth}
-                  onChange={(e) => setPrinterSettings(prev => ({ ...prev, paperWidth: parseInt(e.target.value) || 80 }))}
-                  placeholder="80"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="print-density">Kepadatan Cetak</Label>
-                <select
-                  id="print-density"
-                  value={printerSettings.printDensity}
-                  onChange={(e) => setPrinterSettings(prev => ({ ...prev, printDensity: e.target.value }))}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <option value="light">Terang</option>
-                  <option value="normal">Normal</option>
-                  <option value="dark">Gelap</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <div className="space-y-0.5">
-                <Label className="text-base">Auto Cut</Label>
-                <p className="text-sm text-gray-500">Potong kertas otomatis setelah cetak</p>
-              </div>
-              <Switch
-                checked={printerSettings.autoCut}
-                onCheckedChange={(checked) => setPrinterSettings(prev => ({ ...prev, autoCut: checked }))}
-              />
-            </div>
-          </div>
-
-          {/* Test Print */}
-          <div className="space-y-4">
-            <Label className="text-base font-semibold">Test Printer</Label>
-            <Button
-              onClick={handlePrinterTest}
-              disabled={printerSettings.testPrint}
-              className="w-full bg-green-600 hover:bg-green-700 flex items-center gap-2"
-            >
-              {printerSettings.testPrint ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <TestTube className="h-4 w-4" />
-              )}
-              {printerSettings.testPrint ? 'Testing...' : 'Test Print'}
-            </Button>
-            <p className="text-xs text-gray-500 text-center">
-              Klik untuk melakukan test print dan memverifikasi koneksi printer
-            </p>
-          </div>
-        </CardContent>
-      </Card>
-
       {/* Action Buttons */}
       <div className="flex gap-3 justify-end">
         <Button
@@ -1014,15 +786,6 @@ export const StrukSettings = () => {
           Reset Default
         </Button>
         <Button
-          variant="outline"
-          onClick={savePrinterSettings}
-          disabled={isSaving}
-          className="flex items-center gap-2"
-        >
-          <Monitor className="h-4 w-4" />
-          Simpan Printer
-        </Button>
-        <Button
           onClick={saveSettings}
           disabled={isSaving}
           className="bg-blue-600 hover:bg-blue-700 flex items-center gap-2"
@@ -1032,7 +795,7 @@ export const StrukSettings = () => {
           ) : (
             <Save className="h-4 w-4" />
           )}
-          Simpan Semua
+          Simpan
         </Button>
       </div>
     </div>

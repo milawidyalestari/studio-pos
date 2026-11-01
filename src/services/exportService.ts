@@ -32,10 +32,7 @@ export interface ExportData {
 
 export class ExportService {
   private formatCurrency = (amount: number): string => {
-    return new Intl.NumberFormat('id-ID', {
-      style: 'currency',
-      currency: 'IDR'
-    }).format(amount);
+    return `Rp ${amount.toLocaleString('id-ID')}`;
   };
 
   private formatDate = (date: string): string => {

@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { useState } from 'react';
 import { formatCurrency } from '@/services/productPricing';
 import { useProducts } from '@/hooks/useProducts';
+import { useMaterials } from '@/hooks/useMaterials';
 import type { OrderWithItems } from '@/types';
 import type { Database } from '@/integrations/supabase/types';
 type OrderItem = Database['public']['Tables']['order_items']['Row'];
@@ -22,6 +23,7 @@ interface OrdersTableContentProps {
 
 const OrdersTableContent: React.FC<OrdersTableContentProps> = ({ orders }) => {
   const { data: products } = useProducts();
+  const { materials } = useMaterials();
   
   const getStatusColor = (status: string) => {
     switch (status.toLowerCase()) {
@@ -115,13 +117,17 @@ const OrdersTableContent: React.FC<OrdersTableContentProps> = ({ orders }) => {
                       const product = products?.find(p => p.kode === item.item_name);
                       const displayName = product?.nama || item.item_name || 'Item tidak diketahui';
                       
+                      // Cari nama bahan berdasarkan kode bahan
+                      const material = materials?.find(m => m.kode === item.bahan);
+                      const materialName = material?.nama || item.bahan || '-';
+                      
                       return (
                         <div key={item.id || idx} className="grid grid-cols-6 gap-1 text-xs py-2 px-2 border-b">
                           <span>{idx + 1}</span>
                           <span className="truncate" title={displayName}>{displayName}</span>
                           <span>{item.quantity}</span>
                           <span className="text-green-600 font-semibold">{formatCurrency(item.sub_total || 0)}</span>
-                          <span>{item.bahan || '-'}</span>
+                          <span>{materialName}</span>
                           <span>{item.finishing || '-'}</span>
                         </div>
                       );

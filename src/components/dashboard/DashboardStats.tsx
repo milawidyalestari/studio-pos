@@ -25,7 +25,7 @@ const DashboardStats: React.FC<DashboardStatsProps> = ({
   const { orders, isLoading } = useOrders({ enableAutoRefresh: false });
 
   // Hitung statistik berdasarkan filter yang sama dengan Active Orders
-  const calculateStats = (): ActiveOrderStats => {
+  const calculateStats = (): TodayOrderStats => {
     if (!orders) return { totalPendapatan: 0, totalTransaksi: 0, belumDiproses: 0 };
 
     const today = new Date();
@@ -159,7 +159,7 @@ const DashboardStats: React.FC<DashboardStatsProps> = ({
                 <div className="flex-1">
                   <p className="text-sm text-gray-600 mb-1">{stat.title}</p>
                   <p className="text-2xl font-bold text-gray-900">
-                    {stat.title === 'Total Pendapatan' ? `IDR ${stat.value}` : stat.value}
+                    {stat.title === 'Total Pendapatan' ? `${stat.value}` : stat.value}
                   </p>
                   {stat.subtitle && (
                     <p className="text-xs text-gray-500 mt-1 italic">{stat.subtitle}</p>

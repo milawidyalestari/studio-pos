@@ -1,19 +1,21 @@
 import React from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { ChevronDown, ChevronUp, Zap, Plus } from 'lucide-react';
+import { ChevronDown, ChevronUp, Zap, Plus, Box } from 'lucide-react';
 import { useHasAccess } from '@/context/RoleAccessContext';
 
 interface QuickAccessSectionProps {
   collapsed: boolean;
   onToggleCollapse: () => void;
   onTambahOrderClick?: () => void;
+  onInputStokClick?: () => void;
 }
 
 const QuickAccessSection: React.FC<QuickAccessSectionProps> = ({ 
   collapsed, 
   onToggleCollapse,
-  onTambahOrderClick
+  onTambahOrderClick,
+  onInputStokClick
 }) => {
   const hasAccess = useHasAccess();
 
@@ -25,12 +27,22 @@ const QuickAccessSection: React.FC<QuickAccessSectionProps> = ({
       href: '/orderan',
       color: 'bg-blue-500 hover:bg-blue-600',
       access: 'Orderan'
+    },
+    {
+      title: 'Input Stok',
+      description: 'Input stok masuk/keluar',
+      icon: Box,
+      href: '/inventory',
+      color: 'bg-green-500 hover:bg-green-600',
+      access: 'Inventory'
     }
   ];
 
   const handleQuickAction = (href: string, actionTitle: string) => {
     if (actionTitle === 'Tambah Order' && onTambahOrderClick) {
       onTambahOrderClick();
+    } else if (actionTitle === 'Input Stok' && onInputStokClick) {
+      onInputStokClick();
     } else {
       window.location.href = href;
     }

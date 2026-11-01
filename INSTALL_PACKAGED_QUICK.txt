@@ -1,0 +1,313 @@
+╔════════════════════════════════════════════════════════════════════════════╗
+║        INSTALL PACKAGED APP (.exe) - QUICK START (10 minutes)              ║
+║                                                                             ║
+║  Menjalankan aplikasi .exe di komputer lain tanpa file .env                ║
+╚════════════════════════════════════════════════════════════════════════════╝
+
+═══════════════════════════════════════════════════════════════════════════════
+OVERVIEW
+═══════════════════════════════════════════════════════════════════════════════
+
+DEVELOPMENT KOMPUTER
+├─ Build aplikasi: npm run build
+├─ Package menjadi .exe: npm run electron:build
+└─ Copy file .exe ke client
+
+CLIENT KOMPUTER
+├─ Terima file .exe
+├─ Double-click file .exe
+└─ Aplikasi berjalan (auto-connect ke database)
+
+SERVER KOMPUTER
+├─ PostgreSQL running
+├─ Database sudah dibuat
+└─ Backup sudah di-restore
+
+═══════════════════════════════════════════════════════════════════════════════
+STEP 1: BUILD APLIKASI (Development Komputer) - 5 minutes
+═══════════════════════════════════════════════════════════════════════════════
+
+1.1 PASTIKAN .env BENAR
+────────────────────────
+File: c:\Main Folder\Downloads\studio-post\studio-pos\.env
+
+Untuk server network:
+  DB_HOST=192.168.1.100
+  DB_PORT=5432
+  DB_NAME=studio_pos_network
+  DB_USER=postgres
+  DB_PASSWORD=123
+
+Untuk localhost:
+  DB_HOST=localhost
+  DB_PORT=5432
+  DB_NAME=studio_pos
+  DB_USER=postgres
+  DB_PASSWORD=123
+
+Simpan file.
+
+1.2 BUILD APLIKASI
+──────────────────
+Command Prompt:
+  cd "c:\Main Folder\Downloads\studio-post\studio-pos"
+  npm run build
+
+Tunggu sampai selesai.
+
+1.3 PACKAGE MENJADI .exe
+────────────────────────
+Command Prompt:
+  npm run electron:build
+
+Tunggu sampai selesai.
+
+Output:
+  ✓ Built successfully
+
+1.4 CARI FILE .exe
+──────────────────
+Folder: c:\Main Folder\Downloads\studio-post\studio-pos\dist\
+
+Cari file:
+  studio-pos.exe
+  atau
+  Studio POS.exe
+
+1.5 COPY FILE .exe
+──────────────────
+Copy file .exe ke:
+  - USB Flash Drive
+  - Email
+  - Network Share
+  - Cloud Storage (Google Drive, Dropbox, dll)
+
+═══════════════════════════════════════════════════════════════════════════════
+STEP 2: SETUP DATABASE (Server Komputer) - 3 minutes
+═══════════════════════════════════════════════════════════════════════════════
+
+2.1 PASTIKAN POSTGRESQL RUNNING
+───────────────────────────────
+Command Prompt:
+  psql -U postgres -c "SELECT 1;"
+
+Output:
+  ?column?
+  ----------
+          1
+
+2.2 CEK DATABASE ADA
+────────────────────
+Command Prompt:
+  psql -U postgres -l | grep studio_pos_network
+
+Jika tidak ada, buat:
+  psql -U postgres -c "CREATE DATABASE studio_pos_network;"
+
+2.3 RESTORE BACKUP (Optional)
+──────────────────────────────
+Command Prompt:
+  cd "c:\Main Folder\Downloads\studio-post\studio-pos\database"
+  psql -U postgres -d studio_pos_network < full_backup.sql
+
+2.4 VERIFIKASI
+──────────────
+Command Prompt:
+  psql -U postgres -d studio_pos_network -c "\dt"
+
+Output seharusnya:
+  List of relations
+  Schema |        Name         | Type  | Owner
+  -------+---------------------+-------+--------
+  public | cashier_transaction | table | postgres
+  ...
+  (25 rows)
+
+═══════════════════════════════════════════════════════════════════════════════
+STEP 3: INSTALL DI CLIENT (Client Komputer) - 2 minutes
+═══════════════════════════════════════════════════════════════════════════════
+
+3.1 COPY FILE .exe
+──────────────────
+Di client komputer:
+  1. Buat folder: C:\Program Files\StudioPOS\
+  2. Copy file .exe ke folder tersebut
+
+3.2 JALANKAN APLIKASI
+─────────────────────
+Di client komputer:
+  1. Double-click file .exe
+  2. Tunggu aplikasi berjalan
+  3. Aplikasi akan auto-connect ke database
+
+3.3 VERIFIKASI KONEKSI
+──────────────────────
+Di client komputer:
+  1. Buka aplikasi
+  2. Tekan F12 → Console
+  3. Cari pesan: "✅ Connected to PostgreSQL database"
+
+Jika muncul, BERHASIL! ✅
+
+═══════════════════════════════════════════════════════════════════════════════
+STEP 4: TEST APLIKASI (Client Komputer) - 1 minute
+═══════════════════════════════════════════════════════════════════════════════
+
+4.1 TEST HALAMAN UTAMA
+──────────────────────
+Di client:
+  1. Buka halaman Produk → ada data?
+  2. Buka halaman Pelanggan → ada data?
+  3. Buka halaman Pesanan → ada data?
+  4. Buka halaman Transaksi → ada data?
+
+4.2 TEST BUAT TRANSAKSI
+───────────────────────
+Di client:
+  1. Buka halaman Kasir
+  2. Tambahkan produk
+  3. Selesaikan transaksi
+
+Di server, verifikasi:
+  psql -U postgres -d studio_pos_network -c "SELECT COUNT(*) FROM cashier_transaction;"
+
+Seharusnya ada data baru.
+
+═══════════════════════════════════════════════════════════════════════════════
+QUICK COMMAND REFERENCE
+═══════════════════════════════════════════════════════════════════════════════
+
+DEVELOPMENT (Build):
+  npm run build                               # Build aplikasi
+  npm run electron:build                      # Package menjadi .exe
+
+SERVER (Database):
+  psql -U postgres -c "SELECT 1;"             # Cek PostgreSQL
+  psql -U postgres -l | grep studio_pos_network
+  psql -U postgres -d studio_pos_network -c "\dt"
+
+CLIENT (Run):
+  Double-click file .exe                      # Jalankan aplikasi
+  F12 → Console                               # Cek koneksi
+
+═══════════════════════════════════════════════════════════════════════════════
+TROUBLESHOOTING
+═══════════════════════════════════════════════════════════════════════════════
+
+❌ Aplikasi tidak bisa dijalankan
+   → Download ulang file .exe
+   → Coba Run as Administrator
+
+❌ Aplikasi tidak connect ke database
+   → Cek PostgreSQL running: psql -U postgres -c "SELECT 1;"
+   → Cek database ada: psql -U postgres -l | grep studio_pos_network
+   → Cek firewall: port 5432 allow
+   → Cek console log: F12 → Console
+
+❌ Data tidak muncul
+   → Cek database ada data: psql -U postgres -d studio_pos_network -c "SELECT COUNT(*) FROM orders;"
+   → Restore backup jika kosong
+
+❌ Aplikasi crash
+   → Cek database connection: psql -h 192.168.1.100 -U postgres -d studio_pos_network
+   → Rebuild aplikasi dengan .env yang benar
+
+═══════════════════════════════════════════════════════════════════════════════
+CHECKLIST
+═══════════════════════════════════════════════════════════════════════════════
+
+DEVELOPMENT:
+  [ ] .env sudah dikonfigurasi dengan benar
+  [ ] Aplikasi sudah di-build: npm run build
+  [ ] Aplikasi sudah di-package: npm run electron:build
+  [ ] File .exe sudah ditemukan di folder dist/
+  [ ] File .exe sudah di-copy ke media penyimpanan
+
+SERVER:
+  [ ] PostgreSQL running
+  [ ] Database sudah dibuat
+  [ ] Backup sudah di-restore
+  [ ] 25 tabel ada
+  [ ] Data ada di tabel
+
+CLIENT:
+  [ ] File .exe sudah di-copy
+  [ ] File .exe sudah di-jalankan
+  [ ] Aplikasi fully loaded
+  [ ] Console log: "Connected to PostgreSQL database"
+
+TESTING:
+  [ ] Halaman Produk: ada data
+  [ ] Halaman Pelanggan: ada data
+  [ ] Halaman Pesanan: ada data
+  [ ] Halaman Transaksi: ada data
+  [ ] Buat transaksi baru: berhasil
+  [ ] Data tersimpan di server: berhasil
+
+═══════════════════════════════════════════════════════════════════════════════
+FILE LOCATIONS
+═══════════════════════════════════════════════════════════════════════════════
+
+DEVELOPMENT KOMPUTER:
+  c:\Main Folder\Downloads\studio-post\studio-pos\
+  ├── .env (konfigurasi database)
+  ├── dist/
+  │   └── studio-pos.exe (file executable)
+  └── database/
+      └── full_backup.sql (backup database)
+
+CLIENT KOMPUTER:
+  C:\Program Files\StudioPOS\
+  └── studio-pos.exe (file executable)
+
+═══════════════════════════════════════════════════════════════════════════════
+DISTRIBUSI MULTIPLE CLIENT
+═══════════════════════════════════════════════════════════════════════════════
+
+1. Build aplikasi sekali di development komputer
+2. Copy file .exe ke semua client
+3. Jalankan .exe di setiap client
+4. Semua client akan connect ke database server yang sama!
+
+═══════════════════════════════════════════════════════════════════════════════
+KONFIGURASI .env UNTUK BERBAGAI SKENARIO
+═══════════════════════════════════════════════════════════════════════════════
+
+SKENARIO 1: Database di Localhost
+  DB_HOST=localhost
+  DB_PORT=5432
+  DB_NAME=studio_pos
+  DB_USER=postgres
+  DB_PASSWORD=123
+
+SKENARIO 2: Database di Server Network
+  DB_HOST=192.168.1.100
+  DB_PORT=5432
+  DB_NAME=studio_pos_network
+  DB_USER=postgres
+  DB_PASSWORD=123
+
+SKENARIO 3: Database di Cloud
+  DB_HOST=db.company.com
+  DB_PORT=5432
+  DB_NAME=studio_pos
+  DB_USER=postgres
+  DB_PASSWORD=secure_password_123
+
+═══════════════════════════════════════════════════════════════════════════════
+SETELAH INSTALL BERHASIL
+═══════════════════════════════════════════════════════════════════════════════
+
+1. Aplikasi siap digunakan di client
+2. Data tersimpan di server PostgreSQL
+3. Bisa menambah client lain dengan langkah yang sama
+4. Backup database di server secara berkala
+
+═══════════════════════════════════════════════════════════════════════════════
+
+📚 Dokumentasi Lengkap: INSTALL_PACKAGED_APP.md
+
+Estimated Time: 10 minutes
+Difficulty: Easy 🟢
+
+Generated: 2025-11-08

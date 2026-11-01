@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,6 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Download, Calendar, BarChart3, PieChart, FileText, RefreshCw } from 'lucide-react';
 import { useChartOfAccounts, useCashAccounts } from '@/hooks/useAccounting';
 import { formatCurrency } from '@/utils/formatters';
+import { accountingService } from '@/services/accountingService';
 
 const AccountingReportsTab = () => {
   const { chartOfAccounts, isLoading: chartLoading } = useChartOfAccounts();
@@ -19,15 +20,65 @@ const AccountingReportsTab = () => {
     endDate: new Date().toISOString().split('T')[0]
   });
   const [isGenerating, setIsGenerating] = useState(false);
+  const [trialBalance, setTrialBalance] = useState<any[]>([]);
+  const [isLoadingBalances, setIsLoadingBalances] = useState(false);
 
   const isLoading = chartLoading || cashLoading;
 
+  // Load trial balance data
+  const loadTrialBalance = useCallback(async () => {
+    if (chartOfAccounts.length === 0) return;
+    
+    setIsLoadingBalances(true);
+    try {
+      const balances = await Promise.all(
+        chartOfAccounts.map(async (account) => {
+          const { balance } = await accountingService.getAccountBalance(account.id);
+          
+          // Determine if balance should be debit or credit based on account type and balance sign
+          let debit_balance = 0;
+          let credit_balance = 0;
+          
+          if (account.account_type === 'asset' || account.account_type === 'expense') {
+            // Normal debit accounts
+            if (balance >= 0) {
+              debit_balance = balance;
+            } else {
+              credit_balance = Math.abs(balance);
+            }
+          } else {
+            // Normal credit accounts (liability, equity, income)
+            if (balance >= 0) {
+              credit_balance = balance;
+            } else {
+              debit_balance = Math.abs(balance);
+            }
+          }
+          
+          return {
+            ...account,
+            debit_balance,
+            credit_balance
+          };
+        })
+      );
+      
+      setTrialBalance(balances);
+    } catch (error) {
+      console.error('Error loading trial balance:', error);
+    } finally {
+      setIsLoadingBalances(false);
+    }
+  }, [chartOfAccounts]);
+
+  useEffect(() => {
+    loadTrialBalance();
+  }, [loadTrialBalance]);
+
   const handleGenerateReport = async () => {
     setIsGenerating(true);
-    // Simulate report generation
-    setTimeout(() => {
-      setIsGenerating(false);
-    }, 2000);
+    await loadTrialBalance();
+    setIsGenerating(false);
   };
 
   const handleExportReport = () => {
@@ -35,27 +86,17 @@ const AccountingReportsTab = () => {
     console.log('Exporting report:', selectedReport);
   };
 
-  // Calculate trial balance
-  const trialBalance = chartOfAccounts.map(account => {
-    // This is a simplified calculation - in real implementation, 
-    // you would calculate actual balances from journal entries
-    const balance = Math.random() * 1000000; // Mock data
-    return {
-      ...account,
-      debit_balance: account.account_type === 'asset' || account.account_type === 'expense' ? balance : 0,
-      credit_balance: account.account_type === 'liability' || account.account_type === 'equity' || account.account_type === 'income' ? balance : 0
-    };
-  });
-
   const totalDebit = trialBalance.reduce((sum, account) => sum + account.debit_balance, 0);
   const totalCredit = trialBalance.reduce((sum, account) => sum + account.credit_balance, 0);
 
-  if (isLoading) {
+  if (isLoading || isLoadingBalances) {
     return (
       <div className="flex items-center justify-center h-64">
         <div className="text-center">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-4"></div>
-          <p className="text-gray-500">Memuat data laporan...</p>
+          <p className="text-gray-500">
+            {isLoadingBalances ? 'Menghitung saldo akun...' : 'Memuat data laporan...'}
+          </p>
         </div>
       </div>
     );

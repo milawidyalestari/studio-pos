@@ -2,11 +2,14 @@ import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Plus, Search, Grid, List, RefreshCw } from 'lucide-react';
 import { DropResult } from 'react-beautiful-dnd';
 import RequestOrderModal from '@/components/RequestOrderModal';
 import KanbanBoard from '@/components/KanbanBoard';
 import OrderTable from '@/components/OrderTable';
+import { OrderDetailOverlay } from '@/components/kanban/OrderDetailOverlay';
 import { useOrders } from '@/hooks/useOrders';
 import { formatCurrency } from '@/services/masterData';
 import { useToast } from '@/hooks/use-toast';
@@ -17,66 +20,108 @@ import { useHasAccess } from '@/context/RoleAccessContext';
 import { useProducts } from '@/hooks/useProducts';
 import { PrintOverlay } from '@/components/PrintOverlay';
 import { clearToastsWithDelay } from '@/utils/toastCleanup';
+import { useQuery } from '@tanstack/react-query';
+
+const getRelativeDayText = (dateStr: string) => {
+  if (!dateStr) return '';
+  const date = new Date(dateStr);
+  if (isNaN(date.getTime())) return dateStr;
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const target = new Date(date);
+  target.setHours(0, 0, 0, 0);
+
+  const diffTime = target.getTime() - today.getTime();
+  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+  if (diffDays === 0) return 'Hari ini';
+  if (diffDays === 1) return 'Besok';
+  if (diffDays === -1) return 'Kemarin';
+  if (diffDays > 1) return `${diffDays} hari lagi`;
+  if (diffDays < -1) return `${Math.abs(diffDays)} hari yang lalu`;
+  return '';
+};
 
 const Orderan = () => {
   const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban');
   const [showRequestModal, setShowRequestModal] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<OrderWithItems | null>(null);
+  const [modalDesignerId, setModalDesignerId] = useState<string>('');
   const [editingOrder, setEditingOrder] = useState<OrderWithItems | null>(null);
   const [tempEditingOrder, setTempEditingOrder] = useState<OrderWithItems | null>(null);
   const [showPrintOverlay, setShowPrintOverlay] = useState(false);
   const [printOrderData, setPrintOrderData] = useState<OrderWithItems | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const { orders: dbOrders, isLoading, isFetching, updateOrder, deleteOrder, refetch } = useOrders({ enableAutoRefresh: false }); // disable auto polling
-  
+  // Enable auto-refresh dengan polling interval 3 detik (dari hook) sebagai backup untuk realtime WebSocket
+  const { orders: dbOrders, isLoading, isFetching, updateOrder, deleteOrder, refetch } = useOrders({
+    enableAutoRefresh: true // Polling setiap 3 detik + realtime WebSocket
+  });
+
   // Filter orders untuk table view - sembunyikan order dengan status "Selesai-Diambil"
   const allOrders = dbOrders || [];
   const filteredOrdersForTable = allOrders.filter(order => {
     const statusName = order.order_statuses?.name;
     return statusName !== 'Selesai-Diambil';
   });
-  
+
   // Filter berdasarkan search query
   const searchFilteredOrders = (ordersToFilter: OrderWithItems[]) => {
     if (!searchQuery.trim()) return ordersToFilter;
-    
+
     const query = searchQuery.toLowerCase();
     return ordersToFilter.filter(order => {
       // Search by order number
       if (order.order_number?.toLowerCase().includes(query)) return true;
-      
+
       // Search by customer name
       if (order.customer_name?.toLowerCase().includes(query)) return true;
-      
+
       // Search by status
       if (order.order_statuses?.name?.toLowerCase().includes(query)) return true;
-      
+
       // Search by designer name
       if (order.desainer?.nama?.toLowerCase().includes(query)) return true;
-      
+
       // Search by admin name
       if (order.admin?.nama?.toLowerCase().includes(query)) return true;
-      
+
       // Search by items
-      if (order.order_items?.some(item => 
+      if (order.order_items?.some(item =>
         item.item_name?.toLowerCase().includes(query)
       )) return true;
-      
+
       return false;
     });
   };
-  
+
   // Untuk kanban view, gunakan semua orders (tidak difilter)
   // Untuk table view, filter berdasarkan status dan search query
-  const orders = viewMode === 'table' 
-    ? searchFilteredOrders(filteredOrdersForTable) 
+  const orders = viewMode === 'table'
+    ? searchFilteredOrders(filteredOrdersForTable)
     : allOrders;
   const { toast } = useToast();
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [fadeReload, setFadeReload] = useState(false);
   const hasAccess = useHasAccess();
   const { data: products } = useProducts();
-  
+  const { data: materials = [] } = useQuery({
+    queryKey: ['materials'],
+    queryFn: async () => {
+      try {
+        await databaseService.initialize();
+        const data = await databaseService.query('materials', {
+          select: 'id, kode, nama, satuan, lebar_maksimum'
+        });
+        return data || [];
+      } catch (error) {
+        console.error('Error fetching materials:', error);
+        return [];
+      }
+    },
+  });
+
   React.useEffect(() => {
     const fetchEmployees = async () => {
       try {
@@ -112,12 +157,12 @@ const Orderan = () => {
   // Realtime WebSocket: subscribe ke perubahan tabel orders
   React.useEffect(() => {
     let channel: any = null;
-    
+
     const setupRealtime = async () => {
       try {
         // Check if Supabase is available for realtime
         const { isSupabaseAvailable, getSupabaseClient } = await import('@/integrations/supabase/client');
-        
+
         if (isSupabaseAvailable()) {
           const supabase = getSupabaseClient();
           if (supabase) {
@@ -168,16 +213,28 @@ const Orderan = () => {
     console.log('Order submitted:', orderData);
   };
 
-  const updateOrderStatus = async (orderId: string, status_id: string) => {
+  const updateOrderStatus = async (orderId: string, status_id: string, pelunasanAmount?: number, paymentMethodId?: string) => {
     try {
       // Cari order lama dari state
       const oldOrder = orders.find(order => order.id === orderId);
       if (!oldOrder) throw new Error('Order not found');
 
+      const orderData: any = { status_id: parseInt(status_id) };
+
+      // If pelunasanAmount is provided, we add it to the existing pelunasan
+      if (pelunasanAmount !== undefined) {
+        orderData.pelunasan = (Number((oldOrder as any).pelunasan) || 0) + pelunasanAmount;
+      }
+
+      // If a payment method was selected for the pelunasan, save it
+      if (paymentMethodId) {
+        orderData.payment_type = paymentMethodId;
+      }
+
       // Kirim order_items lama ke parameter items
       await updateOrder({
         orderId,
-        orderData: { status_id: parseInt(status_id) },
+        orderData,
         items: oldOrder.order_items || [],
       });
       // toast({
@@ -201,7 +258,7 @@ const Orderan = () => {
 
     const newStatus = destination.droppableId;
     console.log(`Drag ended: moving order ${draggableId} to ${newStatus}`);
-    
+
     // The updateOrderStatus will be called by the KanbanBoard component
   };
 
@@ -211,6 +268,29 @@ const Orderan = () => {
       return;
     }
     setSelectedOrder(order);
+    setModalDesignerId(order.desainer?.id || '');
+  };
+
+  const handleSaveDesigner = async () => {
+    if (!selectedOrder || !modalDesignerId) return;
+    try {
+      await updateOrder({
+        orderId: selectedOrder.id,
+        orderData: { desainer_id: modalDesignerId },
+        items: selectedOrder.order_items || [],
+      });
+      // toast({ title: 'Berhasil', description: 'Designer berhasil disimpan' }); // Removed popup
+      const updatedDesainer = employees.find(e => e.id === modalDesignerId);
+      if (updatedDesainer) {
+        setSelectedOrder({
+          ...selectedOrder,
+          desainer: { id: updatedDesainer.id, nama: updatedDesainer.nama }
+        });
+      }
+      refetch();
+    } catch (error) {
+      // toast({ title: 'Gagal', description: 'Gagal menyimpan designer', variant: 'destructive' }); // Removed error popup
+    }
   };
 
   const handleEditOrder = (order: OrderWithItems) => {
@@ -331,7 +411,7 @@ const Orderan = () => {
             </Button>
           </div>
           {hasAccess('Orderan', 'create_order') && (
-            <Button 
+            <Button
               onClick={() => setShowRequestModal(true)}
               className="bg-[#0050C8] hover:bg-[#003a9b]"
             >
@@ -353,9 +433,9 @@ const Orderan = () => {
       ) : (
         <>
           {viewMode === 'kanban' ? (
-            <KanbanBoard 
-              orders={orders} 
-              onDragEnd={handleDragEnd} 
+            <KanbanBoard
+              orders={orders}
+              onDragEnd={handleDragEnd}
               onOrderClick={handleOrderClick}
               onEditOrder={handleEditOrder}
               onDeleteOrder={handleDeleteOrder}
@@ -381,73 +461,63 @@ const Orderan = () => {
         }}
       />
 
-      {/* Order Details Modal */}
-      {selectedOrder && (
-        <Dialog open={!!selectedOrder} onOpenChange={() => setSelectedOrder(null)}>
-          <DialogContent className="max-w-md">
-            <DialogHeader>
-              <DialogTitle>Order Details - {selectedOrder.order_number}</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div>
-                <label className="font-semibold">Customer:</label>
-                <p>
-                  {selectedOrder.customer_name || 'Unknown'}
-                </p>
-              </div>
-              <div>
-                <label className="font-semibold">Items:</label>
-                <div className="space-y-1">
-                  {(selectedOrder.order_items || []).map((orderItem: any, index: number) => {
-                    // Cari nama produk berdasarkan item_name (kode produk)
-                    const product = products?.find(p => p.kode === orderItem.item_name);
-                    const displayName = product?.nama || orderItem.item_name || 'Item tidak diketahui';
-                    
-                    return (
-                      <div key={index} className="text-sm bg-gray-100 px-2 py-1 rounded mr-1 inline-block">
-                        <div className="font-medium">{displayName}</div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-              <div>
-                <label className="font-semibold">Total:</label>
-                <p className="text-[#0050C8] font-semibold">{formatCurrency(selectedOrder.total_amount || 0)}</p>
-              </div>
-              <div>
-                <label className="font-semibold">Status:</label>
-                <p className="capitalize">{selectedOrder.order_statuses?.name || 'Tidak diketahui'}</p>
-              </div>
-              <div>
-                <label className="font-semibold">Tanggal Order:</label>
-                <p>{selectedOrder.tanggal ? new Date(selectedOrder.tanggal).toLocaleDateString('id-ID', {
-                  timeZone: 'Asia/Kuala_Lumpur',
-                  year: 'numeric',
-                  month: '2-digit',
-                  day: '2-digit'
-                }) : 'Belum ditentukan'}</p>
-              </div>
-              <div>
-                <label className="font-semibold">Deadline:</label>
-                <p>{selectedOrder.estimasi || 'Belum ditentukan'}</p>
-              </div>
-              <div>
-                <label className="font-semibold">Admin:</label>
-                <p>
-                  {selectedOrder.admin?.nama || 'Belum ditugaskan'}
-                </p>
-              </div>
-              <div>
-                <label className="font-semibold">Designer:</label>
-                <p>
-                  {selectedOrder.desainer?.nama || 'Belum ditugaskan'}
-                </p>
-              </div>
-            </div>
-          </DialogContent>
-        </Dialog>
-      )}
+      {/* Order Details Overlay per mockup */}
+      <OrderDetailOverlay
+        isOpen={!!selectedOrder}
+        onClose={() => setSelectedOrder(null)}
+        order={selectedOrder}
+        employees={employees}
+        onSaveSelections={async (designerId, statusId, komputer) => {
+          if (!selectedOrder) return;
+          try {
+            const updates: any = {};
+            // Gather state changes
+            if (designerId && designerId !== selectedOrder.desainer_id) {
+              updates.desainer_id = designerId;
+            }
+            if (statusId && statusId !== selectedOrder.status_id?.toString()) {
+              updates.status_id = parseInt(statusId);
+            }
+            // Simpan komputer (string) jika berubah
+            const originalKomputer = (selectedOrder as any).komputer || '';
+            if ((komputer ?? '') !== originalKomputer) {
+              updates.komputer = komputer || null;
+            }
+
+            // Only run if there is anything to update
+            if (Object.keys(updates).length > 0) {
+              await updateOrder({
+                orderId: selectedOrder.id,
+                orderData: updates,
+                items: selectedOrder.order_items || [],
+              });
+
+              const newDesainer = employees.find(e => e.id === designerId);
+              const newStatus = dbOrders?.find(o => o.id === selectedOrder.id)?.order_statuses;
+
+              setSelectedOrder({
+                ...selectedOrder,
+                desainer: newDesainer ? { id: newDesainer.id, nama: newDesainer.nama } : selectedOrder.desainer,
+                desainer_id: newDesainer ? newDesainer.id : selectedOrder.desainer_id,
+                status_id: updates.status_id || selectedOrder.status_id,
+                order_statuses: newStatus || selectedOrder.order_statuses,
+                komputer: updates.komputer !== undefined ? updates.komputer : (selectedOrder as any).komputer,
+              } as any);
+
+              refetch();
+            }
+
+            // Do not close the modal based on user request ("tidak akan menutup pop up")
+          } catch (error) {
+            console.error("Failed to save selections:", error);
+          }
+        }}
+        onDesignerClick={() => {
+          if (selectedOrder) {
+            handleEditOrder(selectedOrder);
+          }
+        }}
+      />
 
       {/* Print Overlay */}
       {printOrderData && (
@@ -457,30 +527,49 @@ const Orderan = () => {
           onPrint={handlePrintSuccess}
           title="Print Nota"
           printType="nota"
+          showPayButton={false}
           preventCloseOnOutsideClick={true}
+          orderId={printOrderData.id}
+          onPaymentSaved={() => {
+            // Refresh orders after payment is saved
+            refetch();
+            toast({
+              title: 'Berhasil',
+              description: 'Data pembayaran berhasil disimpan',
+            });
+          }}
           orderData={{
             orderNumber: printOrderData.order_number,
             customerName: printOrderData.customer_name,
-            totalAmount: printOrderData.total_amount,
-            desain: printOrderData.biaya_lain || 0,
-            biayaLainnya: printOrderData.biaya_lain || 0,
-            downPayment: printOrderData.down_payment || 0,
-            pelunasan: printOrderData.pelunasan || 0,
+            totalAmount: Number(printOrderData.total_amount) || 0,
+            desain: Number(printOrderData.jasa_desain) || 0,
+            biayaLainnya: Number(printOrderData.biaya_lain) || 0,
+            downPayment: Number((printOrderData as any).down_payment) || 0,
+            pelunasan: Number((printOrderData as any).pelunasan) || 0,
+            ppn: Number((printOrderData as any).ppn) || 0,
+            discount: Number((printOrderData as any).discount) || 0,
+            taxChecked: (printOrderData as any).tax_checked || false,
+            paymentType: (() => {
+              const anyOrder = printOrderData as any;
+              // Prioritaskan metode DP jika ada, kalau tidak gunakan metode pelunasan / legacy field
+              return anyOrder.dp_payment_type || anyOrder.payment_type || anyOrder.payment_type_id || '-';
+            })(),
             estimasi: printOrderData.estimasi,
             estimasiWaktu: printOrderData.waktu,
             komputer: printOrderData.admin?.nama,
+            admin: printOrderData.admin?.nama,
             desainer: printOrderData.desainer?.nama,
           }}
           orderList={(printOrderData.order_items || []).map((item: any) => {
             // Convert product code to product name if needed (for backward compatibility)
             const product = products?.find(p => p.kode === item.item_name);
             const displayName = product?.nama || item.item_name; // Use product name if found, otherwise use existing value
-            
+
             return {
               id: item.id,
               item: displayName,
-              quantity: item.quantity,
-              subTotal: item.sub_total,
+              quantity: Number(item.quantity) || 0,
+              subTotal: Number(item.sub_total) || 0,
               ukuran: {
                 panjang: item.panjang,
                 lebar: item.lebar,

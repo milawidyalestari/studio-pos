@@ -1,25 +1,22 @@
 /**
- * Database Service - Universal Database Abstraction Layer
+ * Database Service - Native PostgreSQL Database Abstraction Layer
  * 
  * This service provides a unified interface for all database operations
- * regardless of the underlying database (PostgreSQL, SQLite, Supabase, or LocalStorage)
+ * using PostgreSQL via Electron IPC or LocalStorage fallback
+ * 
+ * NOTE: Supabase support has been removed - using native PostgreSQL only
  */
-
-import { createClient } from '@supabase/supabase-js';
-import type { Database } from '@/integrations/supabase/types';
 
 // Database configuration interface
 export interface DatabaseConfig {
   mode: 'development' | 'production';
-  type: 'supabase' | 'postgresql' | 'sqlite' | 'local';
+  type: 'postgresql' | 'sqlite' | 'local';
   connection?: {
     host?: string;
     port?: number;
     database?: string;
     username?: string;
     password?: string;
-    url?: string; // for Supabase
-    key?: string; // for Supabase
   };
 }
 
@@ -42,92 +39,7 @@ export interface DatabaseAdapter {
   getInfo(): Promise<{ type: string; isConnected: boolean; mode: string }>;
 }
 
-// Supabase Adapter
-class SupabaseAdapter implements DatabaseAdapter {
-  private supabase: any;
-
-  constructor(url: string, key: string) {
-    this.supabase = createClient<Database>(url, key);
-  }
-
-  async query<T>(table: string, options?: QueryOptions): Promise<T[]> {
-    let query = this.supabase.from(table).select(options?.select || '*');
-
-    if (options?.where) {
-      Object.entries(options.where).forEach(([key, value]) => {
-        query = query.eq(key, value);
-      });
-    }
-
-    if (options?.orderBy) {
-      query = query.order(options.orderBy.column, { ascending: options.orderBy.direction === 'asc' });
-    }
-
-    if (options?.limit) {
-      query = query.limit(options.limit);
-    }
-
-    if (options?.offset) {
-      query = query.range(options.offset, options.offset + (options.limit || 1000) - 1);
-    }
-
-    const { data, error } = await query;
-    if (error) throw error;
-    return data || [];
-  }
-
-  async create<T>(table: string, data: Omit<T, 'id'>): Promise<T> {
-    const { data: result, error } = await this.supabase
-      .from(table)
-      .insert(data)
-      .select()
-      .single();
-
-    if (error) throw error;
-    return result;
-  }
-
-  async update<T>(table: string, id: string, data: Partial<T>): Promise<T> {
-    const { data: result, error } = await this.supabase
-      .from(table)
-      .update(data)
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) throw error;
-    return result;
-  }
-
-  async delete(table: string, id: string): Promise<void> {
-    const { error } = await this.supabase
-      .from(table)
-      .delete()
-      .eq('id', id);
-
-    if (error) throw error;
-  }
-
-  async isConnected(): Promise<boolean> {
-    try {
-      const { error } = await this.supabase.from('categories').select('id').limit(1);
-      return !error;
-    } catch {
-      return false;
-    }
-  }
-
-  async getInfo(): Promise<{ type: string; isConnected: boolean; mode: string }> {
-    const isConnected = await this.isConnected();
-    return {
-      type: 'supabase',
-      isConnected,
-      mode: 'production'
-    };
-  }
-}
-
-// LocalStorage Adapter (for demo mode)
+// LocalStorage Adapter (for demo mode or fallback)
 class LocalStorageAdapter implements DatabaseAdapter {
   private getStorageKey(table: string): string {
     return `studio_pos_${table}`;
@@ -136,9 +48,9 @@ class LocalStorageAdapter implements DatabaseAdapter {
   async query<T>(table: string, options?: QueryOptions): Promise<T[]> {
     try {
       const data = JSON.parse(localStorage.getItem(this.getStorageKey(table)) || '[]');
-      
+
       let filteredData = data;
-      
+
       if (options?.where) {
         filteredData = data.filter((item: any) => {
           return Object.entries(options.where!).every(([key, value]) => {
@@ -194,7 +106,7 @@ class LocalStorageAdapter implements DatabaseAdapter {
     try {
       const items = await this.query<T>(table);
       const index = items.findIndex((item: any) => item.id === id);
-      
+
       if (index === -1) {
         throw new Error(`Item with id ${id} not found`);
       }
@@ -237,13 +149,73 @@ class LocalStorageAdapter implements DatabaseAdapter {
   }
 }
 
+// Electron Adapter (for native PostgreSQL/SQLite database operations)
+class ElectronAdapter implements DatabaseAdapter {
+  async query<T>(table: string, options?: QueryOptions): Promise<T[]> {
+    if (typeof window !== 'undefined' && (window as any).electronAPI?.database?.query) {
+      return await (window as any).electronAPI.database.query(table, options);
+    }
+    throw new Error('Electron API not available');
+  }
+
+  async create<T>(table: string, data: Omit<T, 'id'>): Promise<T> {
+    if (typeof window !== 'undefined' && (window as any).electronAPI?.database?.create) {
+      return await (window as any).electronAPI.database.create(table, data);
+    }
+    throw new Error('Electron API not available');
+  }
+
+  async update<T>(table: string, id: string, data: Partial<T>): Promise<T> {
+    if (typeof window !== 'undefined' && (window as any).electronAPI?.database?.update) {
+      return await (window as any).electronAPI.database.update(table, id, data);
+    }
+    throw new Error('Electron API not available');
+  }
+
+  async delete(table: string, id: string): Promise<void> {
+    if (typeof window !== 'undefined' && (window as any).electronAPI?.database?.delete) {
+      return await (window as any).electronAPI.database.delete(table, id);
+    }
+    throw new Error('Electron API not available');
+  }
+
+  async isConnected(): Promise<boolean> {
+    if (typeof window !== 'undefined' && (window as any).electronAPI?.database?.getInfo) {
+      try {
+        const info = await (window as any).electronAPI.database.getInfo();
+        return info?.connected === true;
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  async getInfo(): Promise<{ type: string; isConnected: boolean; mode: string }> {
+    if (typeof window !== 'undefined' && (window as any).electronAPI?.database?.getInfo) {
+      try {
+        const info = await (window as any).electronAPI.database.getInfo();
+        return {
+          type: info?.type || 'postgresql',
+          isConnected: info?.connected === true,
+          mode: 'production'
+        };
+      } catch {
+        return { type: 'postgresql', isConnected: false, mode: 'production' };
+      }
+    }
+    return { type: 'electron', isConnected: false, mode: 'production' };
+  }
+}
+
 // Main Database Service
 export class DatabaseService {
   private static instance: DatabaseService;
   private adapter: DatabaseAdapter | null = null;
   private config: DatabaseConfig | null = null;
+  private initialized: boolean = false;
 
-  private constructor() {}
+  private constructor() { }
 
   static getInstance(): DatabaseService {
     if (!DatabaseService.instance) {
@@ -253,67 +225,59 @@ export class DatabaseService {
   }
 
   async initialize(): Promise<void> {
-    try {
-      // Load configuration from localStorage
-      const configStr = localStorage.getItem('database_config');
-      if (!configStr) {
-        console.log('💾 No database config found, using LocalStorage');
-        this.adapter = new LocalStorageAdapter();
-        return;
-      }
+    // If already initialized with a real adapter (not local fallback), return
+    if (this.initialized && this.adapter && this.adapter.getInfo) {
+      const info = await this.adapter.getInfo();
+      if (info.type !== 'local') return;
+    }
 
-      this.config = JSON.parse(configStr);
+    try {
+      console.log('🔄 Initializing DatabaseService...');
       
-      // Check if running in Electron
-      const isElectron = typeof window !== 'undefined' && 
-        (window as any).electronAPI?.database?.query;
+      // Check if running in Electron - with retries for the API to be ready
+      let isElectron = false;
+      let retryCount = 0;
+      const maxRetries = 5;
+
+      while (retryCount < maxRetries) {
+        isElectron = typeof window !== 'undefined' && 
+                    (window as any).electronAPI?.database?.query !== undefined;
+        if (isElectron) break;
+        
+        console.log(`⏳ Waiting for Electron API... (${retryCount + 1}/${maxRetries})`);
+        await new Promise(resolve => setTimeout(resolve, 500));
+        retryCount++;
+      }
 
       if (isElectron) {
         // Use Electron IPC for native database (PostgreSQL/SQLite)
         this.adapter = new ElectronAdapter();
-        console.log('🔧 Using Electron native database (PostgreSQL/SQLite)');
+        console.log('🖥️ Using Electron native database (PostgreSQL/SQLite)');
+        this.initialized = true;
+
+        // Test connection
+        try {
+          const isConnected = await this.adapter.isConnected();
+          console.log(`✅ Database connected: ${isConnected}`);
+        } catch (connError) {
+          console.warn('⚠️ Database connection test failed:', connError);
+        }
         return;
       }
 
-      // Initialize based on config type
-      switch (this.config.type) {
-        case 'supabase':
-          if (this.config.connection?.url && this.config.connection?.key) {
-            this.adapter = new SupabaseAdapter(
-              this.config.connection.url,
-              this.config.connection.key
-            );
-            console.log('🚀 Using Supabase database');
-          } else {
-            throw new Error('Supabase configuration incomplete');
-          }
-          break;
-
-        case 'postgresql':
-        case 'sqlite':
-          // For web version, fallback to LocalStorage
-          this.adapter = new LocalStorageAdapter();
-          console.log('💾 Using LocalStorage (PostgreSQL/SQLite not available in web)');
-          break;
-
-        case 'local':
-        default:
-          this.adapter = new LocalStorageAdapter();
-          console.log('💾 Using LocalStorage');
-          break;
-      }
-
-      // Test connection
-      if (this.adapter) {
-        const isConnected = await this.adapter.isConnected();
-        console.log(`✅ Database connected: ${isConnected}`);
-      }
+      // Not running in Electron, use LocalStorage fallback
+      console.log('💾 Fallback to LocalStorage (Electron API not detected)');
+      this.adapter = new LocalStorageAdapter();
+      this.initialized = true;
 
     } catch (error) {
       console.error('❌ Database initialization failed:', error);
       // Fallback to LocalStorage
-      this.adapter = new LocalStorageAdapter();
-      console.log('💾 Fallback to LocalStorage');
+      if (!this.adapter) {
+        this.adapter = new LocalStorageAdapter();
+        this.initialized = true;
+      }
+      console.log('💾 Fallback to LocalStorage after error');
     }
   }
 
@@ -358,51 +322,6 @@ export class DatabaseService {
       await this.initialize();
     }
     return this.adapter!.getInfo();
-  }
-}
-
-// Electron Adapter (for native database operations)
-class ElectronAdapter implements DatabaseAdapter {
-  async query<T>(table: string, options?: QueryOptions): Promise<T[]> {
-    if (typeof window !== 'undefined' && (window as any).electronAPI?.database?.query) {
-      return await (window as any).electronAPI.database.query(table, options);
-    }
-    throw new Error('Electron API not available');
-  }
-
-  async create<T>(table: string, data: Omit<T, 'id'>): Promise<T> {
-    if (typeof window !== 'undefined' && (window as any).electronAPI?.database?.create) {
-      return await (window as any).electronAPI.database.create(table, data);
-    }
-    throw new Error('Electron API not available');
-  }
-
-  async update<T>(table: string, id: string, data: Partial<T>): Promise<T> {
-    if (typeof window !== 'undefined' && (window as any).electronAPI?.database?.update) {
-      return await (window as any).electronAPI.database.update(table, id, data);
-    }
-    throw new Error('Electron API not available');
-  }
-
-  async delete(table: string, id: string): Promise<void> {
-    if (typeof window !== 'undefined' && (window as any).electronAPI?.database?.delete) {
-      return await (window as any).electronAPI.database.delete(table, id);
-    }
-    throw new Error('Electron API not available');
-  }
-
-  async isConnected(): Promise<boolean> {
-    if (typeof window !== 'undefined' && (window as any).electronAPI?.database?.isConnected) {
-      return await (window as any).electronAPI.database.isConnected();
-    }
-    return false;
-  }
-
-  async getInfo(): Promise<{ type: string; isConnected: boolean; mode: string }> {
-    if (typeof window !== 'undefined' && (window as any).electronAPI?.database?.getInfo) {
-      return await (window as any).electronAPI.database.getInfo();
-    }
-    return { type: 'electron', isConnected: false, mode: 'production' };
   }
 }
 

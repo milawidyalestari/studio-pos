@@ -52,12 +52,7 @@ const FinanceSummary: React.FC<FinanceSummaryProps> = ({
   lastUpdated
 }) => {
   const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('id-ID', {
-      style: 'currency',
-      currency: 'IDR',
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0
-    }).format(amount);
+    return `Rp ${amount.toLocaleString('id-ID')}`;
   };
 
   const formatPercentage = (value: number, total: number) => {

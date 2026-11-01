@@ -25,32 +25,51 @@ export const calculateProductPrice = (
 
   // Jika harga dikunci (absolut)
   if (product.kunci_harga) {
-    return customRounding((product.harga_jual || 0) * quantity);
+    // Harga dikunci = TIDAK pakai pembulatan ke ribuan
+    // Contoh: 200 × 11 = 2.200 (tetap 2.200, bukan 2.000)
+    return Math.round((product.harga_jual || 0) * quantity);
   }
 
   // Harga relatif (butuh material dan dimensi)
   if (material && panjang && lebar) {
-    // Sisi terdekat ke lebar maksimum bahan
-    // sisi_terdekat = sisi order (panjang atau lebar) yang paling mendekati lebar_maksimum_bahan
-    const sisiOrder = [panjang, lebar];
-    const lebarMaks = material.lebar_maksimum;
-    // Cari sisi order yang paling mendekati lebar maksimum bahan
-    const sisiTerdekat = sisiOrder.reduce((prev, curr) => {
-      return Math.abs(curr - lebarMaks) < Math.abs(prev - lebarMaks) ? curr : prev;
-    });
-    // Sisi satunya (bukan sisi terdekat)
-    const sisiSatunya = sisiOrder.find(s => s !== sisiTerdekat) || sisiTerdekat;
-    // Rumus: lebar_maksimum_bahan * sisi satunya * (harga_jual/10000) * quantity
-    // (lebar_maksimum_bahan dan sisi satunya dalam cm)
-    const hargaPerUnit = lebarMaks * sisiSatunya * ((product.harga_jual || 0) / 10000);
+    const lebarBahan = material.lebar_maksimum;
+    let effectivePanjang = panjang;
+    let effectiveLebar = lebar;
+
+    if (panjang <= lebarBahan && lebar <= lebarBahan) {
+      // Jika kedua sisi <= lebar bahan:
+      // Sisi terbesar disejajarkan dengan lebar roll (dibulatkan ke lebarBahan)
+      // Sisi terkecil berjalan di sepanjang panjang roll (tetap ukuran aslinya)
+      effectivePanjang = lebarBahan;
+      effectiveLebar = Math.min(panjang, lebar);
+    } else {
+      // Jika salah satu atau kedua sisi > lebar bahan:
+      // Sisi terbesar berjalan di sepanjang panjang roll (tetap ukuran aslinya)
+      // Sisi satunya disejajarkan dengan lebar roll (dibulatkan ke lebarBahan)
+      const sisiTerbesar = Math.max(panjang, lebar);
+      effectivePanjang = sisiTerbesar;
+      effectiveLebar = lebarBahan;
+    }
+    
+    // Rumus: panjang_efektif * lebar_efektif * (harga_jual / 10000)
+    let hargaPerUnit = effectivePanjang * effectiveLebar * ((product.harga_jual || 0) / 10000);
+    
+    // Terapkan batas minimum 10.000 per unit jika di bawah 10.000
+    if (hargaPerUnit < 10000) {
+      hargaPerUnit = 10000;
+    }
+    
     const total = hargaPerUnit * quantity;
-    const rounded = customRounding(total);
-    // Validasi: jika hasil < 10.000, bulatkan ke 10.000
-    return rounded < 10000 ? 10000 : rounded;
+    return customRounding(total);
   }
 
   // Fallback: harga absolut jika data tidak lengkap
-  return customRounding((product.harga_jual || 0) * quantity);
+  let hargaPerUnit = product.harga_jual || 0;
+  if (hargaPerUnit < 10000) {
+    hargaPerUnit = 10000;
+  }
+  
+  return customRounding(hargaPerUnit * quantity);
 };
 
 export const formatCurrency = (amount: number): string => {

@@ -312,9 +312,26 @@ const ItemFormSection = ({
             <Label htmlFor="dimensiP" className="text-sm font-medium">Dimensi</Label>
             <Input
               id="dimensiP"
-              type="number"
+              type="text"
+              inputMode="decimal"
               value={currentItem.ukuran.panjang}
-              onChange={(e) => updateCurrentItem('ukuran', { ...currentItem.ukuran, panjang: e.target.value })}
+              onChange={(e) => {
+                const value = e.target.value;
+                // Allow only numbers and one decimal point
+                if (value === '' || /^\d*\.?\d*$/.test(value)) {
+                  updateCurrentItem('ukuran', { ...currentItem.ukuran, panjang: value });
+                }
+              }}
+              onBlur={(e) => {
+                // Clean trailing zeros when user finishes typing
+                const value = e.target.value;
+                if (value) {
+                  const num = parseFloat(value);
+                  if (!isNaN(num)) {
+                    updateCurrentItem('ukuran', { ...currentItem.ukuran, panjang: String(num) });
+                  }
+                }
+              }}
               placeholder="T"
               className="mt-1 h-8"
             />
@@ -324,9 +341,26 @@ const ItemFormSection = ({
             <Label htmlFor="dimensiL" className="text-sm font-medium invisible">L</Label>
             <Input
               id="dimensiL"
-              type="number"
+              type="text"
+              inputMode="decimal"
               value={currentItem.ukuran.lebar}
-              onChange={(e) => updateCurrentItem('ukuran', { ...currentItem.ukuran, lebar: e.target.value })}
+              onChange={(e) => {
+                const value = e.target.value;
+                // Allow only numbers and one decimal point
+                if (value === '' || /^\d*\.?\d*$/.test(value)) {
+                  updateCurrentItem('ukuran', { ...currentItem.ukuran, lebar: value });
+                }
+              }}
+              onBlur={(e) => {
+                // Clean trailing zeros when user finishes typing
+                const value = e.target.value;
+                if (value) {
+                  const num = parseFloat(value);
+                  if (!isNaN(num)) {
+                    updateCurrentItem('ukuran', { ...currentItem.ukuran, lebar: String(num) });
+                  }
+                }
+              }}
               placeholder="L"
               className="mt-1 h-8"
             />
@@ -476,13 +510,14 @@ const ItemFormSection = ({
                     quantity_per_unit: item.quantity_per_unit > 0 ? item.quantity_per_unit : 1
                   }));
                   
-                  const { error: materialError } = await supabase
-                    .from('product_materials')
-                    .insert(inserts);
-                    
-                  if (materialError) {
-                    console.error('Error saving material relations:', materialError);
-                    throw materialError;
+                  // Insert one by one with error handling
+                  for (const insert of inserts) {
+                    try {
+                      await databaseService.create('product_materials', insert as any);
+                    } catch (insertErr: any) {
+                      console.error('Error saving material relation:', insertErr);
+                      throw insertErr;
+                    }
                   }
                 }
                 

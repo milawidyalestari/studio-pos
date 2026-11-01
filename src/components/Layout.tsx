@@ -3,6 +3,7 @@ import Sidebar from './Sidebar';
 import TitleBar from './TitleBar';
 import WindowTransitionEffect from './WindowTransitionEffect';
 import { WindowStateProvider } from './WindowStateManager';
+import { useProgramSettings } from '@/hooks/use-program-settings';
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -10,6 +11,8 @@ interface LayoutProps {
 
 const Layout = ({ children }: LayoutProps) => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const { programName } = useProgramSettings();
+  
   return (
     <WindowStateProvider>
       <WindowTransitionEffect>
@@ -17,7 +20,7 @@ const Layout = ({ children }: LayoutProps) => {
           {/* Title Bar - Positioned at the very top */}
           <div className="fixed top-0 left-0 right-0 z-50">
             <TitleBar 
-              title="Studio POS" 
+              title={programName || 'Studio POS'} 
               useAnimatedControls={true}
             />
           </div>

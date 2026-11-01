@@ -1,4 +1,5 @@
 import { supabase } from '../integrations/supabase/client';
+import { getStrukSettings } from '../utils/strukSettings';
 
 // Print Service for Native Printer Integration
 export interface PrintSettings {
@@ -8,10 +9,11 @@ export interface PrintSettings {
   fontType: string;
   density: string;
   copies: number;
+  pageWidth?: number;
 }
 
 export interface PrintJob {
-  type: 'spk' | 'receipt' | 'nota' | 'pelunasan';
+  type: 'spk' | 'receipt' | 'nota' | 'cashier-nota' | 'pelunasan';
   content: string;
   settings: PrintSettings;
   orderData?: {
@@ -149,8 +151,9 @@ export class PrintService {
   // Get available printers using Web Print API
   async getAvailablePrinters(): Promise<MediaDeviceInfo[]> {
     try {
-      if ('mediaDevices' in navigator && 'enumerateDevices' in navigator.mediaDevices) {
-        const devices = await navigator.mediaDevices.enumerateDevices();
+      const nav: any = navigator;
+      if (nav.mediaDevices && typeof nav.mediaDevices.enumerateDevices === 'function') {
+        const devices = await nav.mediaDevices.enumerateDevices();
         return devices.filter(device => device.kind === 'printer');
       }
       return [];
@@ -164,13 +167,20 @@ export class PrintService {
   async getSystemPrinters(): Promise<any[]> {
     try {
       // Try to use Web Print API if available
-      if ('getPrinters' in navigator) {
-        return await (navigator as any).getPrinters();
+      const nav: any = navigator;
+      if ('print' in nav) {
+        return await nav.getPrinters();
       }
-      
-      // Fallback to Electron API if available
-      if (window.electronAPI?.getPrinters) {
-        return await window.electronAPI.getPrinters();
+
+      // Use new print API namespace
+      const electronAPI: any = window.electronAPI;
+      if (electronAPI?.print?.getPrinters) {
+        return await electronAPI.print.getPrinters();
+      }
+
+      // Fallback to Electron API if available (legacy)
+      if (electronAPI?.getPrinters) {
+        return await electronAPI.getPrinters();
       }
 
       return [];
@@ -183,25 +193,26 @@ export class PrintService {
   // Try to connect to existing USB devices
   async connectToExistingUSBDevice(): Promise<boolean> {
     try {
-      if (!navigator.usb) {
-        console.log('WebUSB not available');
+      const nav: any = navigator;
+      if (!nav.usb) {
+        console.log('WebUSB not available in this environment');
         return false;
       }
 
       // Get already authorized devices
-      const devices = await navigator.usb.getDevices();
+      const devices = await nav.usb.getDevices();
       console.log('Found USB devices:', devices.length);
-      
+
       for (const device of devices) {
         console.log('Device:', device.productName, device.vendorId);
-        
+
         // Check if it's a printer
         if (this.isPrinterDevice(device)) {
           console.log('Found printer device:', device.productName);
           return true;
         }
       }
-      
+
       return false;
     } catch (error) {
       console.error('Error connecting to existing USB device:', error);
@@ -218,7 +229,7 @@ export class PrintService {
       0x03f0, // HP
       0x04a9, // Canon
     ];
-    
+
     return printerVendorIds.includes(device.vendorId);
   }
 
@@ -234,25 +245,25 @@ export class PrintService {
     }
 
     let commands = '';
-    
+
     // Initialize printer
     commands += printer.commands.INIT;
-    
+
     // Set density
     commands += printer.commands.SET_DENSITY(density.value);
-    
+
     // Set font
     commands += fontType.command;
-    
+
     // Set alignment
     commands += printer.commands.ALIGN_CENTER;
-    
+
     // Add content with proper formatting
     commands += this.formatContent(content, paperSize.width);
-    
+
     // Feed paper and cut
     commands += printer.commands.FEED_LINES(3);
-    
+
     if (settings.cutType === 'full') {
       commands += printer.commands.CUT_PAPER;
     } else if (settings.cutType === 'partial') {
@@ -272,7 +283,7 @@ export class PrintService {
         // Split long lines
         const words = line.split(' ');
         let currentLine = '';
-        
+
         for (const word of words) {
           if ((currentLine + word).length <= maxWidth) {
             currentLine += word + ' ';
@@ -281,7 +292,7 @@ export class PrintService {
             currentLine = word + ' ';
           }
         }
-        
+
         if (currentLine.trim()) {
           formattedContent += this.centerText(currentLine.trim(), maxWidth) + '\n';
         }
@@ -325,12 +336,28 @@ export class PrintService {
     }
   }
 
-  // Print using Electron API
   async printWithElectron(job: PrintJob): Promise<boolean> {
     try {
-      if (window.electronAPI?.print) {
+      // Check for new print API namespace
+      if (window.electronAPI?.print?.print) {
+        console.log('Using native Electron print API with HTML content...');
+
+        // If destination is the hardcoded default generic model, use system default printer (undefined)
+        // This ensures printing works even if the printer name doesn't match "epson-tm-t20"
+        const printerName = job.settings.destination === 'epson-tm-t20' ? undefined : job.settings.destination;
+
+        return await window.electronAPI.print.print({
+          html: job.content,
+          printer: printerName,
+          copies: job.settings.copies,
+          pageWidth: job.settings.pageWidth
+        });
+      }
+
+      // Legacy check
+      if (typeof (window.electronAPI as any)?.print === 'function') {
         const commands = this.generateESCCommands(job.content, job.settings);
-        return await window.electronAPI.print({
+        return await (window.electronAPI as any).print({
           commands,
           printer: job.settings.destination,
           copies: job.settings.copies,
@@ -348,15 +375,16 @@ export class PrintService {
   async printWithUSB(job: PrintJob): Promise<boolean> {
     try {
       console.log('Attempting USB connection...');
-      
+
+      const nav: any = navigator;
       // Check if WebUSB is available
-      if (!navigator.usb) {
+      if (!nav.usb) {
         console.log('WebUSB not available');
         return false;
       }
 
       // Request USB device with more comprehensive filters
-      const device = await navigator.usb.requestDevice({
+      const device = await nav.usb.requestDevice({
         filters: [
           { vendorId: 0x04b8 }, // Epson
           { vendorId: 0x0519 }, // Star
@@ -371,17 +399,17 @@ export class PrintService {
 
       await device.open();
       console.log('Device opened');
-      
+
       await device.selectConfiguration(1);
       console.log('Configuration selected');
-      
+
       await device.claimInterface(0);
       console.log('Interface claimed');
 
       // Generate ESC/POS commands
       const commands = this.generateESCCommands(job.content, job.settings);
       console.log('Generated commands length:', commands.length);
-      
+
       const encoder = new TextEncoder();
       const data = encoder.encode(commands);
       console.log('Encoded data length:', data.length);
@@ -391,12 +419,12 @@ export class PrintService {
       for (let i = 0; i < data.length; i += chunkSize) {
         const chunk = data.slice(i, i + chunkSize);
         await device.transferOut(1, chunk);
-        console.log(`Sent chunk ${Math.floor(i/chunkSize) + 1}/${Math.ceil(data.length/chunkSize)}`);
+        console.log(`Sent chunk ${Math.floor(i / chunkSize) + 1}/${Math.ceil(data.length / chunkSize)}`);
       }
 
       // Wait a bit for data to be processed
       await new Promise(resolve => setTimeout(resolve, 1000));
-      
+
       await device.close();
       console.log('USB print completed successfully');
       return true;
@@ -410,7 +438,7 @@ export class PrintService {
   async updateReceiptPrintedStatus(orderNumber: string): Promise<boolean> {
     try {
       console.log('Updating receipt_printed status for order:', orderNumber);
-      
+
       const { data, error } = await supabase
         .from('orders')
         .update({ receipt_printed: true })
@@ -446,31 +474,33 @@ export class PrintService {
       // Try different print methods in order of preference
       let success = false;
 
-      // 1. Try USB connection first (most reliable for thermal printers)
-      console.log('Trying USB connection...');
-      success = await this.printWithUSB(job);
-      
-      // 2. Try Electron API
-      if (!success) {
-        console.log('USB failed, trying Electron API...');
+      // 1. Try Electron API first (most reliable in Electron environment)
+      if (typeof window !== 'undefined' && (window as any).electronAPI?.print?.print) {
+        console.log('Trying Electron API...');
         success = await this.printWithElectron(job);
+      }
+
+      // 2. Try USB connection (fallback)
+      if (!success) {
+        console.log('Electron failed or not available, trying USB connection...');
+        success = await this.printWithUSB(job);
       }
 
       // 3. Try Web Print API
       if (!success) {
-        console.log('Electron failed, trying Web Print API...');
+        console.log('USB failed, trying Web Print API...');
         success = await this.printWithWebAPI(job);
       }
 
-      // 4. Fallback to browser print - TEMPORARILY ENABLED
+      // 4. Fallback to web preview (modern preview with print button)
       if (!success) {
-        console.log('All native methods failed, using browser print...');
-        success = await this.printWithBrowser(job);
+        console.log('All native methods failed, using web preview...');
+        success = await this.printWithWebPreview(job);
       }
 
       if (success) {
         console.log('Print job completed successfully');
-        
+
         // Update receipt_printed status in database for nota type
         if (job.type === 'nota' && job.orderData?.orderNumber) {
           try {
@@ -495,18 +525,104 @@ export class PrintService {
     }
   }
 
-  // Fallback to browser print
+  // Print with web preview (modern preview window)
+  async printWithWebPreview(job: PrintJob): Promise<boolean> {
+    try {
+      // Open preview window with specific dimensions
+      const previewWindow = window.open(
+        '',
+        'PrintPreview',
+        'width=400,height=600,left=100,top=100,resizable=yes,scrollbars=yes'
+      );
+
+      if (!previewWindow) {
+        console.error('Failed to open preview window - popup blocked?');
+        return false;
+      }
+
+      // Use the content from job.content which already has proper HTML and CSS from PrintOverlay
+      let htmlContent = job.content;
+
+      // Inject auto-print script before closing </body> tag
+      const autoPrintScript = `
+        <script>
+          // Auto-trigger print dialog when page loads
+          window.addEventListener('load', () => {
+            setTimeout(() => {
+              window.print();
+              
+              // Notify parent window about print completion
+              if (window.opener && !window.opener.closed) {
+                window.opener.postMessage({ type: 'print-completed', jobType: '${job.type}' }, '*');
+              }
+              
+              // Close window after print dialog is closed
+              setTimeout(() => {
+                window.close();
+              }, 500);
+            }, 500);
+          });
+          
+          // Handle Ctrl+P keyboard shortcut
+          document.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'p') {
+              e.preventDefault();
+              window.print();
+            }
+          });
+        </script>
+      `;
+
+      // Insert script before closing body tag
+      htmlContent = htmlContent.replace('</body>', autoPrintScript + '</body>');
+
+      // Write HTML content to window
+      previewWindow.document.write(htmlContent);
+      previewWindow.document.close();
+
+      // Listen for print completion message
+      const handleMessage = async (event: MessageEvent) => {
+        if (event.data?.type === 'print-completed' && event.data?.jobType === job.type) {
+          // Update receipt_printed status in database for nota type
+          if (job.type === 'nota' && job.orderData?.orderNumber) {
+            try {
+              await this.updateReceiptPrintedStatus(job.orderData.orderNumber);
+              console.log('Receipt printed status updated successfully (web preview)');
+            } catch (error) {
+              console.error('Failed to update receipt printed status (web preview):', error);
+            }
+          }
+
+          // Cleanup listener
+          window.removeEventListener('message', handleMessage);
+        }
+      };
+
+      window.addEventListener('message', handleMessage);
+
+      // Focus the preview window
+      previewWindow.focus();
+
+      return true;
+    } catch (error) {
+      console.error('Web preview print error:', error);
+      return false;
+    }
+  }
+
+  // Fallback to browser print (legacy - kept for compatibility)
   private async printWithBrowser(job: PrintJob): Promise<boolean> {
     try {
       const printWindow = window.open('', '_blank');
       if (!printWindow) return false;
 
-      const htmlContent = this.generateHTMLContent(job);
-      
+      // Use the content from job.content which already has proper HTML and CSS from PrintOverlay
+      const htmlContent = job.content;
+
       // Write content to the new window
       printWindow.document.write(htmlContent);
       printWindow.document.close();
-      
+
       // Force print immediately without waiting for onload
       setTimeout(() => {
         printWindow.print();
@@ -538,18 +654,20 @@ export class PrintService {
   private generateHTMLContent(job: PrintJob): string {
     const paperSize = PAPER_SIZES[job.settings.paperSize as keyof typeof PAPER_SIZES];
     const width = paperSize?.width === 80 ? '210mm' : '80mm';
+    const strukSettings = getStrukSettings();
+    const hasLogo = strukSettings?.struk?.logo?.url && strukSettings.struk.logo.url.trim() !== '';
 
     if (job.type === 'spk') {
       // Filter items based on selectedItems
-      const itemsToPrint = job.selectedItems && job.selectedItems.length > 0 
+      const itemsToPrint = job.selectedItems && job.selectedItems.length > 0
         ? job.orderList?.filter(item => job.selectedItems?.includes(item.id)) || []
         : job.orderList || [];
 
       // Calculate height based on number of items
       const baseHeight = '15cm'; // Default height for 1 item
       const itemHeight = '2cm'; // Height per additional item
-      const totalHeight = itemsToPrint.length > 0 
-        ? `${15 + (itemsToPrint.length - 1) * 2}cm` 
+      const totalHeight = itemsToPrint.length > 0
+        ? `${15 + (itemsToPrint.length - 1) * 2}cm`
         : baseHeight;
 
       return `<!DOCTYPE html>
@@ -739,7 +857,7 @@ export class PrintService {
   </style>
 </head>
 <body>
-  <div class="header">REQUEST ORDER</div>
+  <div class="header">${strukSettings.spk.showHeader ? strukSettings.spk.headerText : 'REQUEST ORDER'}</div>
   <div class="order-id">${job.orderData?.orderNumber || 'N/A'}</div>
 
   <div class="checkbox-group">
@@ -758,10 +876,10 @@ export class PrintService {
   </div>
   <div class="info-row">
     <span class="info-label">Deadline</span>
-    <span class="info-value">${job.orderData?.estimasi ? 
-      new Date(job.orderData.estimasi).toLocaleDateString('id-ID') + 
-      (job.orderData.estimasiWaktu ? ` | ${job.orderData.estimasiWaktu.slice(0, 5)}` : '') : 
-      'Tidak ditentukan'}</span>
+    <span class="info-value">${job.orderData?.estimasi ?
+          new Date(job.orderData.estimasi).toLocaleDateString('id-ID') +
+          (job.orderData.estimasiWaktu ? ` | ${job.orderData.estimasiWaktu.slice(0, 5)}` : '') :
+          'Tidak ditentukan'}</span>
   </div>
 
   <div class="separator"></div>
@@ -786,10 +904,10 @@ export class PrintService {
   <div class="separator"></div>
 
   <div class="footer">
-    <div class="info-row">
-      <span class="info-label">Kom</span>
-      <span class="info-value">${job.orderData?.komputer || '???'}</span>
-    </div>
+      <div class="info-row">
+        <span class="info-label">Komputer</span>
+        <span class="info-value">${job.orderData?.komputer || '???'}</span>
+      </div>
     <div class="info-row">
       <span class="info-label">Designer</span>
       <span class="info-value">${job.orderData?.desainer || '???'}</span>
@@ -799,11 +917,11 @@ export class PrintService {
 </html>`;
     } else if (job.type === 'receipt') {
       // Filter items based on selectedItems
-      const itemsToPrint = job.selectedItems && job.selectedItems.length > 0 
+      const itemsToPrint = job.selectedItems && job.selectedItems.length > 0
         ? job.orderList?.filter(item => job.selectedItems?.includes(item.id)) || []
         : job.orderList || [];
 
-      return `<!DOCTYPE html>
+       return `<!DOCTYPE html>
 <html>
 <head>
   <title>Print RECEIPT</title>
@@ -830,6 +948,15 @@ export class PrintService {
         margin-bottom: 10px;
         border-bottom: 2px solid #000;
         padding-bottom: 5px;
+      }
+      .logo-container {
+        text-align: center;
+        margin-bottom: 10px;
+      }
+      .logo-container img {
+        max-width: 80px;
+        max-height: 80px;
+        object-fit: contain;
       }
       .info-row {
         display: flex;
@@ -870,9 +997,18 @@ export class PrintService {
   </style>
 </head>
 <body>
-  <div class="header">RECEIPT</div>
-  <div style="text-align: center; font-size: 10px; margin-bottom: 10px;">Azuro System</div>
-  <div style="text-align: center; font-size: 10px; margin-bottom: 15px;">${new Date().toLocaleDateString('id-ID')}</div>
+  <div class="logo-container">
+    ${hasLogo ? `<img src="${strukSettings.struk.logo.url}" alt="Logo" style="max-width: 60px; max-height: 60px; object-fit: contain;" />` : ''}
+  </div>
+  <div class="header">${strukSettings.struk.showHeader ? strukSettings.struk.headerText : 'RECEIPT'}</div>
+  ${strukSettings.struk.showBusinessInfo ? `
+  <div style="text-align: center; font-size: 10px; margin-bottom: 5px;">
+    ${strukSettings.struk.businessInfo?.name ? `<div><strong>${strukSettings.struk.businessInfo.name}</strong></div>` : ''}
+    ${strukSettings.struk.businessInfo?.address ? `<div style="white-space: pre-wrap;">${strukSettings.struk.businessInfo.address}</div>` : ''}
+    ${strukSettings.struk.businessInfo?.phone ? `<div>${strukSettings.struk.businessInfo.phone}</div>` : ''}
+    ${strukSettings.struk.businessInfo?.website ? `<div>${strukSettings.struk.businessInfo.website}</div>` : ''}
+  </div>` : '<div style="text-align: center; font-size: 10px; margin-bottom: 10px;">Azuro System</div>'}
+  <div style="text-align: center; font-size: 10px; margin-bottom: 15px;">${new Date().toLocaleDateString('id-ID')} ${new Date().toLocaleTimeString('id-ID')}</div>
 
   <div class="info-row">
     <span>Order:</span>
@@ -887,24 +1023,24 @@ export class PrintService {
 
   <div class="items-section">
     ${itemsToPrint.length > 0 ? itemsToPrint.map(item => {
-      const unitPrice = Number(item.quantity) > 0 ? item.subTotal / Number(item.quantity) : 0;
-      return `
+        const unitPrice = Number(item.quantity) > 0 ? item.subTotal / Number(item.quantity) : 0;
+        return `
         <div class="item">
           <div class="item-name">${item.item}</div>
           ${item.ukuran?.panjang && item.ukuran?.lebar ? `<div class="item-size">${item.ukuran.panjang} x ${item.ukuran.lebar}</div>` : ''}
           <div class="item-quantity-price">
-            <span>${item.quantity} x ${new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR' }).format(unitPrice)}</span>
-            <span>${new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR' }).format(item.subTotal)}</span>
+            <span>${item.quantity} x Rp ${unitPrice.toLocaleString('id-ID')}</span>
+            <span>Rp ${item.subTotal.toLocaleString('id-ID')}</span>
           </div>
         </div>
       `;
-    }).join('') : '<div class="item"><div class="item-name">Pilih item di panel kiri</div></div>'}
+      }).join('') : '<div class="item"><div class="item-name">Pilih item di panel kiri</div></div>'}
   </div>
 
   <div class="separator"></div>
 
   <div class="total-section">
-    Total: ${new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR' }).format(job.orderData?.totalAmount || 0)}
+    Total: Rp ${(job.orderData?.totalAmount || 0).toLocaleString('id-ID')}
   </div>
 </body>
 </html>`;
@@ -989,9 +1125,12 @@ export const printService = PrintService.getInstance();
 // Type declarations for global APIs
 declare global {
   interface Window {
-    electronAPI?: {
+    electronAPI: {
       getPrinters: () => Promise<any[]>;
-      print: (options: any) => Promise<boolean>;
+      print?: {
+        print: (options: any) => Promise<boolean>;
+        getPrinters: () => Promise<any[]>;
+      };
     };
   }
 } 

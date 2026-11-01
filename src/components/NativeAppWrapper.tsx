@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useContext } from 'react';
 import { NativeDatabaseStatus } from './NativeDatabaseStatus';
 import { NativeLogin } from './NativeLogin';
 import { DatabaseRequiredSetup } from './DatabaseRequiredSetup';
@@ -7,6 +7,7 @@ import { DatabaseMigrationStatus } from './DatabaseMigrationStatus';
 import { Loader2 } from 'lucide-react';
 import { DatabaseMigrationService, MigrationStatus } from '../services/DatabaseMigrationService';
 import { useNativeApp } from '@/context/NativeAppContext';
+import { RoleAccessContext } from '@/context/RoleAccessContext';
 
 interface User {
   id: string;
@@ -26,6 +27,7 @@ type AppState = 'detecting' | 'database-required' | 'setup' | 'setup-wizard' | '
 
 export const NativeAppWrapper: React.FC<NativeAppWrapperProps> = ({ children }) => {
   const { appState, setAppState, currentUser, setCurrentUser } = useNativeApp();
+  const { refresh: refreshPermissions } = useContext(RoleAccessContext);
   const [isLoading, setIsLoading] = useState(true);
   const [migrationStatus, setMigrationStatus] = useState<MigrationStatus | null>(null);
   const migrationService = DatabaseMigrationService.getInstance();
@@ -37,14 +39,53 @@ export const NativeAppWrapper: React.FC<NativeAppWrapperProps> = ({ children }) 
   const initializeApp = async () => {
     try {
       setIsLoading(true);
-      
+
       // Check if user is already logged in
       const storedUser = sessionStorage.getItem('current_user');
       if (storedUser) {
         const user = JSON.parse(storedUser);
+        console.log('✅ Found stored user, refreshing permissions for role:', user.role);
+
+        // Refresh permissions for the stored user's role
+        await refreshPermissions(user.role);
+
         setCurrentUser(user);
         setAppState('ready');
+
+        // Reset hash to Home page on app restart to avoid going to last visited page
+        if (window.location.hash !== '#/' && window.location.hash !== '#/home') {
+          console.log('🔄 Resetting hash to Home page on app restart');
+          window.location.hash = '/';
+        }
+
         return;
+      }
+
+      // Load database configuration from secure storage
+      if ((window as any).electronAPI?.db?.loadConfig) {
+        try {
+          const configResult = await (window as any).electronAPI.db.loadConfig();
+          if (configResult.success && configResult.config) {
+            console.log('✅ Database configuration loaded from secure storage');
+
+            // Don't call updateConfig with empty password - it will overwrite the good config!
+            // Instead, just call getInfo which will trigger auto-reinitialize from file
+            if ((window as any).electronAPI?.database?.getInfo) {
+              try {
+                const dbInfo = await (window as any).electronAPI.database.getInfo();
+                if (dbInfo.connected) {
+                  console.log('✅ Database already connected');
+                } else {
+                  console.log('⚠️ Database not connected, will try to reconnect on first query');
+                }
+              } catch (dbError) {
+                console.warn('⚠️ Database info check failed:', dbError);
+              }
+            }
+          }
+        } catch (error) {
+          console.warn('⚠️ Failed to load database config from secure storage:', error);
+        }
       }
 
       // Check if database setup has already been completed
@@ -58,7 +99,7 @@ export const NativeAppWrapper: React.FC<NativeAppWrapperProps> = ({ children }) 
       // For first-time installation, go directly to DatabaseSetupWizard
       console.log('🆕 First-time installation detected, starting Database Setup Wizard');
       setAppState('setup-wizard');
-      
+
     } catch (error) {
       console.error('App initialization failed:', error);
       setAppState('setup-wizard');
@@ -82,31 +123,45 @@ export const NativeAppWrapper: React.FC<NativeAppWrapperProps> = ({ children }) 
     setAppState('setup-wizard');
   };
 
-  const handleLoginSuccess = (user: User) => {
+  const handleLoginSuccess = async (user: User) => {
+    console.log('✅ Login success, refreshing permissions for role:', user.role);
+
+    // Step 1: Refresh permissions with the user's role
+    await refreshPermissions(user.role);
+    console.log('✅ Permissions refreshed');
+
+    // Step 2: Set current user
     setCurrentUser(user);
+
+    // Step 3: Update app state to ready
     setAppState('ready');
+    console.log('✅ App state set to ready');
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     try {
       console.log('🔄 Starting logout process...');
-      
-      // Step 1: Clear user data
+
+      // Step 1: Clear permissions
+      await refreshPermissions('');
+      console.log('✅ Permissions cleared');
+
+      // Step 2: Clear user data
       sessionStorage.removeItem('current_user');
       console.log('✅ User data cleared from sessionStorage');
-      
-      // Step 2: Clear any other auth-related data
+
+      // Step 3: Clear any other auth-related data
       localStorage.removeItem('azuro_user');
       console.log('✅ User data cleared from localStorage');
-      
-      // Step 3: Reset app state
+
+      // Step 4: Reset app state
       setCurrentUser(null);
       setAppState('login');
       console.log('✅ App state reset to login');
-      
+
     } catch (error) {
       console.error('❌ Error during logout:', error);
-      
+
       // Fallback logout method
       try {
         sessionStorage.clear();
@@ -143,7 +198,7 @@ export const NativeAppWrapper: React.FC<NativeAppWrapperProps> = ({ children }) 
     localStorage.setItem('database_setup_completed', 'true');
     localStorage.setItem('database_setup_date', new Date().toISOString());
     localStorage.setItem('database_setup_skipped', 'true');
-    
+
     // Create default user for demo mode
     const defaultUser = {
       id: 'admin',
@@ -154,7 +209,7 @@ export const NativeAppWrapper: React.FC<NativeAppWrapperProps> = ({ children }) 
       full_name: 'Administrator',
       is_active: true
     };
-    
+
     sessionStorage.setItem('current_user', JSON.stringify(defaultUser));
     setCurrentUser(defaultUser);
     setAppState('ready');
@@ -176,7 +231,7 @@ export const NativeAppWrapper: React.FC<NativeAppWrapperProps> = ({ children }) 
   if (appState === 'migration') {
     return (
       <div className="min-h-screen flex items-center justify-center bg-transparent p-4">
-        <DatabaseMigrationStatus 
+        <DatabaseMigrationStatus
           onMigrationComplete={handleMigrationComplete}
           onMigrationError={handleMigrationError}
         />
@@ -187,7 +242,7 @@ export const NativeAppWrapper: React.FC<NativeAppWrapperProps> = ({ children }) 
   // Show setup wizard
   if (appState === 'setup-wizard') {
     return (
-      <DatabaseSetupWizard 
+      <DatabaseSetupWizard
         onSetupComplete={handleSetupComplete}
         onSkipSetup={handleSkipDatabaseSetup}
       />
@@ -198,7 +253,7 @@ export const NativeAppWrapper: React.FC<NativeAppWrapperProps> = ({ children }) 
   if (appState === 'database-required') {
     return (
       <div className="min-h-screen flex items-center justify-center bg-transparent p-4">
-        <DatabaseRequiredSetup 
+        <DatabaseRequiredSetup
           onSetupComplete={handleSetupComplete}
           onSkipSetup={handleSkipDatabaseSetup}
         />
@@ -219,7 +274,7 @@ export const NativeAppWrapper: React.FC<NativeAppWrapperProps> = ({ children }) 
   if (appState === 'login') {
     return (
       <div className="min-h-screen flex items-center justify-center bg-transparent p-4">
-        <NativeLogin 
+        <NativeLogin
           onLoginSuccess={handleLoginSuccess}
           onSetupRequired={handleSetupRequired}
           onResetSetup={resetDatabaseSetup}

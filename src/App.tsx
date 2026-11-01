@@ -3,9 +3,9 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { HashRouter, Routes, Route } from "react-router-dom";
+import { HashRouter, Routes, Route, useNavigate } from "react-router-dom";
 import { ErrorBoundary } from "@/components/common/ErrorBoundary";
-import { AppProvider } from "@/context/AppContext";
+import { AppProvider } from "@/app/providers/AppContext";
 import Layout from "./components/Layout";
 import Dashboard from "./pages/Dashboard";
 import Orderan from "./pages/Orderan";
@@ -15,9 +15,9 @@ import Report from "./pages/Report";
 import MasterData from "./pages/MasterData";
 import Settings from "./pages/Settings";
 import Cashier from "./pages/Cashier";
-import Finance from "./pages/Finance";
 import Accounting from "./pages/Accounting";
 import Suppliers from "./pages/Suppliers";
+import Home from "./pages/Home";
 import NotFound from "./pages/NotFound";
 import Login from './pages/Login';
 import React from 'react';
@@ -39,11 +39,20 @@ const queryClient = new QueryClient({
 
 // Komponen proteksi route
 function RequireAuth({ children }: { children: React.ReactNode }) {
+  const navigate = useNavigate();
   const isLoggedIn = Boolean(localStorage.getItem('azuro_user'));
+
+  React.useEffect(() => {
+    if (!isLoggedIn) {
+      // Now we can use navigate() since routes are flat
+      navigate('/home', { replace: true });
+    }
+  }, [isLoggedIn, navigate]);
+
   if (!isLoggedIn) {
-    window.location.replace('/login');
     return null;
   }
+
   return <>{children}</>;
 }
 
@@ -69,7 +78,7 @@ function DatabaseInitializer({ children }: { children: React.ReactNode }) {
           <div className="text-red-500 text-6xl mb-4">⚠️</div>
           <h2 className="text-xl font-semibold text-gray-900 mb-2">Database Error</h2>
           <p className="text-gray-600 mb-4">{error}</p>
-          <button 
+          <button
             onClick={() => window.location.reload()}
             className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
           >
@@ -116,38 +125,139 @@ const App = () => {
             <TooltipProvider>
               <Toaster />
               <Sonner />
-              
+
               <DatabaseInitializer>
                 <HashRouter>
                   <Routes>
-                    <Route path="/login" element={<Login />} />
+                    {/* Home route - login page, tidak memerlukan auth */}
+                    <Route path="/home" element={<Login />} />
+
+                    {/* Root redirect to home */}
                     <Route
-                      path="/*"
+                      path="/"
                       element={
                         <RequireAuth>
-                          <AutoRedirect>
-                            <Layout>
-                              <Routes>
-                                <Route path="/" element={<div>Redirecting...</div>} />
-                                <Route path="/dashboard" element={<Dashboard />} />
-                                <Route path="/orderan" element={<Orderan />} />
-                                <Route path="/transaction" element={<TransactionPage />} />
-                                <Route path="/inventory" element={<Inventory />} />
-                                <Route path="/report" element={<Report />} />
-                                <Route path="/master-data" element={<MasterData />} />
-                                <Route path="/settings" element={<Settings />} />
-                                <Route path="/cashier" element={<Cashier />} />
-                                <Route path="/finance" element={<Finance />} />
-                                <Route path="/accounting" element={<Accounting />} />
-                                <Route path="/suppliers" element={<Suppliers />} />
-                                <Route path="/no-access" element={<NoAccessPage />} />
-                                <Route path="*" element={<NotFound />} />
-                              </Routes>
-                            </Layout>
-                          </AutoRedirect>
+                          <Layout>
+                            <Home />
+                          </Layout>
                         </RequireAuth>
                       }
                     />
+
+                    {/* Protected routes dengan Layout */}
+                    <Route
+                      path="/dashboard"
+                      element={
+                        <RequireAuth>
+                          <Layout>
+                            <Dashboard />
+                          </Layout>
+                        </RequireAuth>
+                      }
+                    />
+                    <Route
+                      path="/orderan"
+                      element={
+                        <RequireAuth>
+                          <Layout>
+                            <Orderan />
+                          </Layout>
+                        </RequireAuth>
+                      }
+                    />
+                    <Route
+                      path="/transaction"
+                      element={
+                        <RequireAuth>
+                          <Layout>
+                            <TransactionPage />
+                          </Layout>
+                        </RequireAuth>
+                      }
+                    />
+                    <Route
+                      path="/inventory"
+                      element={
+                        <RequireAuth>
+                          <Layout>
+                            <Inventory />
+                          </Layout>
+                        </RequireAuth>
+                      }
+                    />
+                    <Route
+                      path="/report"
+                      element={
+                        <RequireAuth>
+                          <Layout>
+                            <Report />
+                          </Layout>
+                        </RequireAuth>
+                      }
+                    />
+                    <Route
+                      path="/master-data"
+                      element={
+                        <RequireAuth>
+                          <Layout>
+                            <MasterData />
+                          </Layout>
+                        </RequireAuth>
+                      }
+                    />
+                    <Route
+                      path="/settings"
+                      element={
+                        <RequireAuth>
+                          <Layout>
+                            <Settings />
+                          </Layout>
+                        </RequireAuth>
+                      }
+                    />
+                    <Route
+                      path="/cashier"
+                      element={
+                        <RequireAuth>
+                          <Layout>
+                            <Cashier />
+                          </Layout>
+                        </RequireAuth>
+                      }
+                    />
+                    <Route
+                      path="/accounting"
+                      element={
+                        <RequireAuth>
+                          <Layout>
+                            <Accounting />
+                          </Layout>
+                        </RequireAuth>
+                      }
+                    />
+                    <Route
+                      path="/suppliers"
+                      element={
+                        <RequireAuth>
+                          <Layout>
+                            <Suppliers />
+                          </Layout>
+                        </RequireAuth>
+                      }
+                    />
+                    <Route
+                      path="/no-access"
+                      element={
+                        <RequireAuth>
+                          <Layout>
+                            <NoAccessPage />
+                          </Layout>
+                        </RequireAuth>
+                      }
+                    />
+
+                    {/* 404 route */}
+                    <Route path="*" element={<NotFound />} />
                   </Routes>
                 </HashRouter>
               </DatabaseInitializer>

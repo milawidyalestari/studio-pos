@@ -112,7 +112,22 @@ const Inventory = () => {
         limit: LOGS_PER_PAGE,
         offset: from
       });
-      setLogs(data);
+      
+      // Fetch all materials once to avoid multiple queries
+      const allMaterials = await databaseService.query('materials', {
+        select: 'id, nama, kode'
+      });
+      
+      // Create a map for quick lookup
+      const materialMap = new Map(allMaterials.map((m: any) => [m.id, m]));
+      
+      // Attach material data to each log entry
+      const logsWithMaterial = data.map((log: any) => ({
+        ...log,
+        material: log.material_id ? materialMap.get(log.material_id) : null
+      }));
+      
+      setLogs(logsWithMaterial);
       // Note: count is not directly available in databaseService, using data.length as approximation
       setLogTotal(data.length);
     } catch (error) {
@@ -201,6 +216,60 @@ const Inventory = () => {
   React.useEffect(() => {
     console.log('Inventory page mounted, forcing materials refetch...');
     refetch();
+  }, [refetch]);
+
+  // Setup realtime subscription for materials table changes
+  React.useEffect(() => {
+    let channel: any = null;
+    
+    const setupRealtime = async () => {
+      try {
+        // Check if Supabase is available for realtime
+        const { isSupabaseAvailable, getSupabaseClient } = await import('@/integrations/supabase/client');
+        
+        if (isSupabaseAvailable()) {
+          const supabase = getSupabaseClient();
+          if (supabase) {
+            console.log('Setting up realtime subscription for materials...');
+            channel = supabase
+              .channel('materials-changes')
+              .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'materials' },
+                (payload) => {
+                  console.log('Materials table changed, refetching data...', payload);
+                  refetch();
+                }
+              )
+              .subscribe();
+          }
+        }
+      } catch (error) {
+        console.warn('Realtime subscription not available for materials:', error);
+      }
+    };
+
+    setupRealtime();
+
+    return () => {
+      if (channel) {
+        try {
+          console.log('Cleaning up materials real-time channel');
+        } catch (error) {
+          console.warn('Error removing materials channel:', error);
+        }
+      }
+    };
+  }, [refetch]);
+
+  // Setup polling interval for auto-refresh (fallback for non-Supabase environments)
+  React.useEffect(() => {
+    const interval = setInterval(() => {
+      console.log('Auto-refreshing materials data...');
+      refetch();
+    }, 5000); // Refresh every 5 seconds
+
+    return () => clearInterval(interval);
   }, [refetch]);
 
   const { data: units = [], isLoading: unitsLoading, error: unitsError } = useUnits();
@@ -1211,6 +1280,7 @@ const Inventory = () => {
                   <thead className="bg-gray-100">
                     <tr>
                       <th className="px-2 py-2 border">Tanggal</th>
+                      <th className="px-2 py-2 border">Kode</th>
                       <th className="px-2 py-2 border">Nama Bahan</th>
                       <th className="px-2 py-2 border">Tipe Mutasi</th>
                       <th className="px-2 py-2 border">Jumlah</th>
@@ -1229,7 +1299,8 @@ const Inventory = () => {
                       else tipe = log.tipe_mutasi;
                       return (
                         <tr key={log.id}>
-                          <td className="px-2 py-1 border">{log.tanggal?.slice(0, 19).replace('T', ' ')}</td>
+                          <td className="px-2 py-1 border">{log.tanggal ? String(log.tanggal).slice(0, 19).replace('T', ' ') : '-'}</td>
+                          <td className="px-2 py-1 border font-medium text-gray-700">{log.material?.kode || '-'}</td>
                           <td className="px-2 py-1 border">{log.material?.nama || '-'}</td>
                           <td className="px-2 py-1 border">{tipe}</td>
                           <td className={`px-2 py-1 border font-semibold ${isMasuk ? 'text-green-600' : isKeluar ? 'text-red-600' : ''}`}>{Math.abs(log.jumlah)}</td>

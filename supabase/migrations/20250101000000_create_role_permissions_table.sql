@@ -75,7 +75,8 @@ FROM (
     ('Settings', 'hardware_settings'),
     ('Settings', 'user_management'),
     ('Settings', 'role_management'),
-    ('Settings', 'system_tools')
+    ('Settings', 'system_tools'),
+    ('Settings', 'transaction_settings')
 ) AS menu_actions(menu, action)
 ON CONFLICT (role, menu, action) DO NOTHING;
 
@@ -125,7 +126,8 @@ FROM (
     ('Report', 'export_reports'),
     ('Report', 'financial_analysis'),
     ('Settings', 'view_settings'),
-    ('Settings', 'program_settings')
+    ('Settings', 'program_settings'),
+    ('Settings', 'transaction_settings')
 ) AS menu_actions(menu, action)
 ON CONFLICT (role, menu, action) DO NOTHING;
 

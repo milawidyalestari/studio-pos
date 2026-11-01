@@ -139,14 +139,14 @@ export interface Employee extends BaseEntity {
   kode: string;
   nama: string;
   posisi: string;
-  status: 'Active' | 'Inactive';
+  status: 'Aktif' | 'Tidak Aktif' | 'Cuti';
 }
 
 export interface CreateEmployeeData {
   kode: string;
   nama: string;
   posisi: string;
-  status: 'Active' | 'Inactive';
+  status: 'Aktif' | 'Tidak Aktif' | 'Cuti';
 }
 
 // Transaction types

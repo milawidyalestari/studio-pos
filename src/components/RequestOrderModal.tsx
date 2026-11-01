@@ -22,7 +22,8 @@ import { Employee } from '@/types';
 import { usePrintOverlay } from '@/hooks/usePrintOverlay';
 import { PrintOverlay } from '@/components/PrintOverlay';
 import { mapOrderItemsWithNames } from '@/utils/productMapping';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { generateCustomerCode } from '@/hooks/useCustomers';
 import AddStockModal from '@/components/AddStockModal';
 import { X, Save, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -149,6 +150,50 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
     const shift = await fetchActiveShift();
     return shift?.id || null;
   };
+
+  const queryClient = useQueryClient();
+
+  // Nama customer yang diketik manual (tidak dipilih dari daftar) otomatis disimpan
+  // ke daftar customer. Jika nama sudah ada, pakai customer tersebut agar tidak dobel.
+  const resolveCustomerId = async (): Promise<string | null> => {
+    if (formData.customerId) return formData.customerId;
+
+    const customerName = formData.customer.trim();
+    if (!customerName) return null;
+
+    try {
+      const existingCustomers = await databaseService.query<{ id: string; nama: string }>('customers', {
+        select: 'id, nama'
+      });
+      const existing = existingCustomers?.find(
+        c => c.nama?.trim().toLowerCase() === customerName.toLowerCase()
+      );
+
+      let customerId: string;
+      if (existing) {
+        customerId = existing.id;
+      } else {
+        const newCustomer = await databaseService.create<{ id: string; kode: string; nama: string }>('customers', {
+          kode: await generateCustomerCode(),
+          nama: customerName,
+        });
+        customerId = newCustomer.id;
+        queryClient.invalidateQueries({ queryKey: ['customers'] });
+        toast({
+          title: "Customer Baru Disimpan",
+          description: `"${customerName}" ditambahkan ke daftar customer.`,
+        });
+      }
+
+      // Simpan id ke form agar simpan berikutnya (mis. konfirmasi lalu cetak) tidak membuat customer lagi
+      setFormData(prev => ({ ...prev, customerId }));
+      return customerId;
+    } catch (error) {
+      // Gagal menyimpan customer tidak boleh menggagalkan penyimpanan order
+      console.error('Gagal menyimpan customer baru otomatis:', error);
+      return null;
+    }
+  };
   const { data: products } = useProducts();
   // Tambahkan query untuk materials
   const { data: materials = [], refetch: refetchMaterials } = useQuery({
@@ -185,6 +230,12 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
   const [orderNumberLoading, setOrderNumberLoading] = useState(false);
   const [orderNumberGenerated, setOrderNumberGenerated] = useState(false); // Track if order number already generated
   const isSavingRef = useRef(false);
+  const customerInputRef = useRef<HTMLInputElement>(null);
+
+  // Order baru: langsung fokus ke field customer (setelah dialog selesai dirender)
+  const focusCustomerInput = () => {
+    setTimeout(() => customerInputRef.current?.focus(), 0);
+  };
   const loadedOrderIdRef = useRef<string | null>(null);
 
   const [currentItem, setCurrentItem] = useState({
@@ -193,7 +244,8 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
     item: '',
     ukuran: { panjang: '', lebar: '' },
     quantity: '',
-    finishing: 'Lembaran'
+    finishing: 'Lembaran',
+    notes: ''
   });
 
   const [orderList, setOrderList] = useState<OrderItem[]>([]);
@@ -245,7 +297,8 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
         item: templateItem.item || '',
         ukuran: templateItem.ukuran || { panjang: '', lebar: '' },
         quantity: templateItem.quantity?.toString() || '',
-        finishing: templateItem.finishing || 'Lembaran'
+        finishing: templateItem.finishing || 'Lembaran',
+        notes: templateItem.notes || ''
       });
 
       setHasItemFormChanges(true);
@@ -258,6 +311,15 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
     setHasUnsavedChanges(true);
   };
 
+  const hasCurrentItemData = !!(
+    currentItem.item ||
+    currentItem.bahan ||
+    currentItem.notes ||
+    currentItem.quantity ||
+    currentItem.ukuran.panjang ||
+    currentItem.ukuran.lebar
+  );
+
   const handleSaveTemplate = () => {
     if (!templateName.trim()) {
       toast({
@@ -268,7 +330,14 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
       return;
     }
 
-    saveTemplate(templateName, formData, orderList);
+    // Isi form item di kiri (belum diklik Tambah) disimpan sebagai item pertama,
+    // karena item pertama yang dimuat kembali ke form saat template dipilih.
+    // Form tidak di-reset, jadi data yang sedang diisi tetap ada setelah disimpan.
+    const templateItems: OrderItem[] = hasCurrentItemData
+      ? [{ ...currentItem, subTotal: calculateItemSubTotal(currentItem) }, ...orderList]
+      : orderList;
+
+    saveTemplate(templateName, formData, templateItems);
     setTemplateName('');
     setShowSaveTemplate(false);
 
@@ -413,7 +482,8 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
       item: '',
       ukuran: { panjang: '', lebar: '' },
       quantity: '',
-      finishing: 'Lembaran'
+      finishing: 'Lembaran',
+      notes: ''
     });
     setEditingItemId(null);
     setHasItemFormChanges(false);
@@ -528,7 +598,7 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
   const editOrderItem = (item: OrderItem) => {
     // Pastikan ukuran tetap string (clean decimal values)
     setCurrentItem({
-      ...item, id: item.id, ukuran: {
+      ...item, id: item.id, notes: item.notes || '', ukuran: {
         panjang: cleanDecimal(item.ukuran.panjang),
         lebar: cleanDecimal(item.ukuran.lebar)
       }
@@ -643,9 +713,10 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
       const oldDp = originalOrder ? (parseFloat(originalOrder.down_payment) || 0) : 0;
       const oldPelunasan = originalOrder ? (parseFloat(originalOrder.pelunasan) || 0) : 0;
       const shiftId = await resolveShiftId();
+      const customerId = await resolveCustomerId();
 
       const orderData = {
-        customer_id: formData.customerId || null,
+        customer_id: customerId,
         customer_name: formData.customer,
         tanggal: formData.tanggal,
         waktu: formData.waktu || null,
@@ -806,9 +877,10 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
       const oldDpConfirm = originalOrderConfirm ? (parseFloat(originalOrderConfirm.down_payment) || 0) : 0;
       const oldPelunasanConfirm = originalOrderConfirm ? (parseFloat(originalOrderConfirm.pelunasan) || 0) : 0;
       const shiftId = await resolveShiftId();
+      const customerId = await resolveCustomerId();
 
       const orderData = {
-        customer_id: formData.customerId || null,
+        customer_id: customerId,
         customer_name: formData.customer,
         tanggal: formData.tanggal,
         waktu: formData.waktu || null,
@@ -1137,8 +1209,9 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
             komputer: (editingOrder as any).komputer || '',
             notes: (editingOrder as any).notes || '',
             status_id: (editingOrder as any).status_id || (editingOrder as any).order_statuses?.id || null,
-            downPayment: (editingOrder as any).down_payment || '',
-            pelunasan: (editingOrder as any).pelunasan || '',
+            // Nilai 0 / "0.00" dianggap kosong agar checkbox Uang Muka / Pelunasan tidak ikut tercentang
+            downPayment: Number((editingOrder as any).down_payment) > 0 ? String(Number((editingOrder as any).down_payment)) : '',
+            pelunasan: Number((editingOrder as any).pelunasan) > 0 ? String(Number((editingOrder as any).pelunasan)) : '',
             taxChecked: (editingOrder as any).tax_checked || false,
             createdAt: (editingOrder as any).created_at || (editingOrder as any).createdAt || undefined,
           };
@@ -1201,6 +1274,7 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
           setIsConfirmed(false); // Reset confirmed state for new order
           setCreatedOrderId(null); // Reset created order tracking for new order
           resetForm();
+          focusCustomerInput();
         }
       }
     } else {
@@ -1496,6 +1570,7 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
                         formData={formData}
                         onFormDataChange={handleFormDataChange}
                         isEditMode={isEditMode}
+                        inputRef={customerInputRef}
                         rightHeaderExtra={
                           <div className="flex items-center gap-2">
                             {templates.length > 0 && (
@@ -1538,7 +1613,7 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
                                 size="sm"
                                 className="h-7 w-8 p-0 border-[#0050C8] text-[#0050C8] hover:bg-[#0050C8] hover:text-white"
                                 onClick={() => setShowSaveTemplate(true)}
-                                disabled={orderList.length === 0}
+                                disabled={orderList.length === 0 && !hasCurrentItemData}
                                 title="Simpan sebagai template"
                               >
                                 <Save className="w-8 h-4" />
@@ -1625,7 +1700,10 @@ const RequestOrderModal = ({ open, onClose, onSubmit, editingOrder, onReopen }: 
               </div>
 
               <OrderActionButtons
-                onNew={resetForm}
+                onNew={() => {
+                  resetForm();
+                  focusCustomerInput();
+                }}
                 onSave={handleSave}
                 onConfirm={handleConfirm}
                 onSubmit={handlePrintReceipt}

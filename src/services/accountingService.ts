@@ -312,117 +312,168 @@ export class AccountingService {
   // =====================================================
   async getJournalEntries(limit: number = 50, offset: number = 0): Promise<{ data: JournalEntry[] | null; error: any }> {
     try {
-      const data = await databaseService.query<JournalEntry>('journal_entries', {
+      const journalData = await databaseService.query<JournalEntry>('journal_entries', {
         orderBy: { column: 'transaction_date', direction: 'desc' },
         limit: limit,
         offset: offset
       });
+
+      // Get journal entry lines for each entry
+      const entriesWithLines = await Promise.all(
+        journalData.map(async (entry) => {
+          const linesData = await databaseService.query<JournalEntryLine>('journal_entry_lines', {
+            where: { journal_entry_id: entry.id }
+          });
+
+          // Get chart of accounts for each line
+          const linesWithAccounts: JournalEntryLine[] = await Promise.all(
+            linesData.map(async (line) => {
+              const accountData = await databaseService.query<ChartOfAccount>('chart_of_accounts', {
+                where: { id: line.account_id },
+                limit: 1
+              });
+              
+              return {
+                ...line,
+                chart_of_accounts: accountData.length > 0 ? accountData[0] : undefined
+              } as JournalEntryLine;
+            })
+          );
+
+          return {
+            ...entry,
+            journal_entry_lines: linesWithAccounts
+          };
+        })
+      );
       
-      return { data, error: null };
+      return { data: entriesWithLines, error: null };
     } catch (error) {
+      console.error('Error fetching journal entries:', error);
       return { data: null, error };
     }
   }
 
   async getJournalEntryById(id: string): Promise<{ data: JournalEntry | null; error: any }> {
     try {
-      const data = await databaseService.query<JournalEntry>('journal_entries', {
+      // Get journal entry
+      const journalData = await databaseService.query<JournalEntry>('journal_entries', {
         where: { id: id },
         limit: 1
       });
       
-      return { data: data.length > 0 ? data[0] : null, error: null };
+      if (journalData.length === 0) {
+        return { data: null, error: null };
+      }
+
+      const journalEntry = journalData[0];
+
+      // Get journal entry lines
+      const linesData = await databaseService.query<JournalEntryLine>('journal_entry_lines', {
+        where: { journal_entry_id: id }
+      });
+
+      // Get chart of accounts for each line
+      const linesWithAccounts: JournalEntryLine[] = await Promise.all(
+        linesData.map(async (line) => {
+          const accountData = await databaseService.query<ChartOfAccount>('chart_of_accounts', {
+            where: { id: line.account_id },
+            limit: 1
+          });
+          
+          return {
+            ...line,
+            chart_of_accounts: accountData.length > 0 ? accountData[0] : undefined
+          } as JournalEntryLine;
+        })
+      );
+
+      // Combine journal entry with lines
+      const completeEntry: JournalEntry = {
+        ...journalEntry,
+        journal_entry_lines: linesWithAccounts
+      };
+      
+      return { data: completeEntry, error: null };
     } catch (error) {
+      console.error('Error fetching journal entry by id:', error);
       return { data: null, error };
     }
   }
 
   async createJournalEntry(entryData: CreateJournalEntryData): Promise<{ data: JournalEntry | null; error: any }> {
     try {
-      console.log('Creating journal entry:', entryData);
-      
-      // Validate required fields
-      if (!entryData.transaction_date) {
-        throw new Error('Transaction date is required');
-      }
+      console.log('Creating journal entry with data:', entryData);
+
+      // Validate journal lines
       if (!entryData.journal_lines || entryData.journal_lines.length === 0) {
-        throw new Error('At least one journal line is required');
+        throw new Error('Journal entry must have at least one line');
+      }
+
+      // Calculate totals
+      const totalDebit = entryData.journal_lines.reduce((sum, line) => sum + line.debit_amount, 0);
+      const totalCredit = entryData.journal_lines.reduce((sum, line) => sum + line.credit_amount, 0);
+
+      // Validate balance
+      if (Math.abs(totalDebit - totalCredit) > 0.01) {
+        throw new Error(`Journal entry is not balanced. Debit: ${totalDebit}, Credit: ${totalCredit}`);
       }
 
       // Generate entry number if not provided
-      if (!entryData.entry_number) {
-        entryData.entry_number = this.generateEntryNumber();
+      const entryNumber = entryData.entry_number || this.generateEntryNumber();
+
+      // Ensure transaction_date is provided
+      const transactionDate = entryData.transaction_date || new Date().toISOString();
+
+      // Prepare journal entry data with all required fields
+      const journalEntryData: any = {
+        entry_number: entryNumber,
+        transaction_date: transactionDate,
+        description: entryData.description || 'Journal Entry',
+        total_debit: totalDebit,
+        total_credit: totalCredit,
+        status: 'draft'
+      };
+
+      // Add optional fields only if they have values
+      if (entryData.reference_type) {
+        journalEntryData.reference_type = entryData.reference_type;
+      }
+      if (entryData.reference_id) {
+        journalEntryData.reference_id = entryData.reference_id;
       }
 
-      // Try different approaches to create the journal entry
-      let journalEntry;
-      let lastError;
+      console.log('Creating journal entry with prepared data:', journalEntryData);
 
-      // Approach 1: Try with all fields
-      try {
-        const fullData = {
-          entry_number: entryData.entry_number,
-          transaction_date: entryData.transaction_date,
-          description: entryData.description || 'Journal Entry',
-          reference_type: entryData.reference_type,
-          reference_id: entryData.reference_id,
-          total_debit: entryData.journal_lines.reduce((sum, line) => sum + line.debit_amount, 0),
-          total_credit: entryData.journal_lines.reduce((sum, line) => sum + line.credit_amount, 0),
-          status: 'draft'
-        };
-        journalEntry = await databaseService.create('journal_entries', fullData);
-        console.log('Journal entry created with full data');
-      } catch (error) {
-        lastError = error;
-        console.log('Full data approach failed, trying minimal approach');
-        
-        // Approach 2: Try with minimal required fields
-        try {
-          const minimalData = {
-            description: entryData.description || 'Journal Entry'
-          };
-          journalEntry = await databaseService.create('journal_entries', minimalData);
-          console.log('Journal entry created with minimal data');
-        } catch (error2) {
-          lastError = error2;
-          console.log('Minimal data approach failed, trying absolute minimal');
-          
-          // Approach 3: Try with absolute minimal data (just description)
-          try {
-            const absoluteMinimal = {
-              description: 'Journal Entry'
-            };
-            journalEntry = await databaseService.create('journal_entries', absoluteMinimal);
-            console.log('Journal entry created with absolute minimal data');
-          } catch (error3) {
-            lastError = error3;
-            console.log('All approaches failed, trying with just ID');
-            
-            // Approach 4: Try with just the ID (let database generate it)
-            try {
-              journalEntry = await databaseService.create('journal_entries', {});
-              console.log('Journal entry created with empty data');
-            } catch (error4) {
-              throw new Error(`Failed to create journal entry. All approaches failed. Last error: ${error4}`);
-            }
-          }
-        }
-      }
+      // Create journal entry
+      const journalEntry = await databaseService.create<JournalEntry>('journal_entries', journalEntryData);
+      console.log('Journal entry created successfully:', journalEntry);
 
       // Insert journal entry lines
       const journalLines = entryData.journal_lines.map(line => ({
-        ...line,
-        journal_entry_id: journalEntry.id
+        journal_entry_id: journalEntry.id,
+        account_id: line.account_id,
+        debit_amount: line.debit_amount || 0,
+        credit_amount: line.credit_amount || 0,
+        description: line.description || ''
       }));
+
+      console.log('Creating journal entry lines:', journalLines);
 
       try {
         for (const line of journalLines) {
           await databaseService.create('journal_entry_lines', line);
         }
+        console.log('All journal entry lines created successfully');
       } catch (linesError) {
         console.error('Error creating journal entry lines:', linesError);
         // Rollback journal entry if lines insertion fails
-        await databaseService.delete('journal_entries', journalEntry.id);
+        try {
+          await databaseService.delete('journal_entries', journalEntry.id);
+          console.log('Journal entry rolled back due to lines error');
+        } catch (rollbackError) {
+          console.error('Error rolling back journal entry:', rollbackError);
+        }
         return { data: null, error: linesError };
       }
 

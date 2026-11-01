@@ -36,6 +36,11 @@ export interface NotaSettingsData {
     enabled: boolean;
     showTestData: boolean;
   };
+  printer: {
+    notaPrinter: string;  // '' = system default
+    spkPrinter: string;   // '' = system default
+    paperWidth: number;   // mm, default 80
+  };
 }
 
 const defaultSettings: NotaSettingsData = {
@@ -75,6 +80,11 @@ const defaultSettings: NotaSettingsData = {
   preview: {
     enabled: true,
     showTestData: true
+  },
+  printer: {
+    notaPrinter: '',
+    spkPrinter: '',
+    paperWidth: 80
   }
 };
 

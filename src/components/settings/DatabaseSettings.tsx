@@ -1,7 +1,7 @@
 
 import React from 'react';
-import { DatabaseConfiguration } from './DatabaseConfiguration';
+import SecureDatabaseSettings from './SecureDatabaseSettings';
 
 export const DatabaseSettings = () => {
-  return <DatabaseConfiguration />;
+  return <SecureDatabaseSettings />;
 };

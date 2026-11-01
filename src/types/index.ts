@@ -17,7 +17,7 @@ export interface Order {
   customer: string;
   items: string[];
   total: string;
-  status: 'Design' | 'Cek File' | 'Konfirmasi' | 'Export' | 'Done' | 'Proses Cetak';
+  status: 'Design' | 'Cek File' | 'Konfirmasi' | 'Menunggu Pembayaran' | 'Done' | 'Proses Cetak';
   date: string;
   estimatedDate: string;
   designer?: {
@@ -65,7 +65,7 @@ export interface Employee {
   kode: string;
   nama: string;
   posisi: string;
-  status: 'Active' | 'Inactive';
+  status: 'Aktif' | 'Tidak Aktif' | 'Cuti';
 }
 
 export interface Product {

@@ -7,6 +7,7 @@ import ActiveOrdersTable from '@/components/dashboard/ActiveOrdersTable';
 import CalendarSection from '@/components/dashboard/CalendarSection';
 import QuickAccessSection from '@/components/dashboard/QuickAccessSection';
 import RequestOrderModal from '@/components/RequestOrderModal';
+import InputStokModal from '@/components/InputStokModal';
 import { useHasAccess } from '@/context/RoleAccessContext';
 
 const Dashboard = () => {
@@ -15,6 +16,7 @@ const Dashboard = () => {
   const [calendarCollapsed, setCalendarCollapsed] = useState(false);
   const [quickAccessCollapsed, setQuickAccessCollapsed] = useState(false);
   const [showRequestModal, setShowRequestModal] = useState(false);
+  const [showInputStokModal, setShowInputStokModal] = useState(false);
   const hasAccess = useHasAccess();
 
   const handleTambahOrderClick = () => {
@@ -23,6 +25,14 @@ const Dashboard = () => {
 
   const handleOrderModalClose = () => {
     setShowRequestModal(false);
+  };
+
+  const handleInputStokClick = () => {
+    setShowInputStokModal(true);
+  };
+
+  const handleInputStokModalClose = () => {
+    setShowInputStokModal(false);
   };
 
   const handleOrderModalSubmit = (orderData: object) => {
@@ -82,13 +92,16 @@ const Dashboard = () => {
             )}
 
             {/* Quick Access Section */}
-            <div className="flex-1 min-h-0">
-              <QuickAccessSection
-                collapsed={quickAccessCollapsed}
-                onToggleCollapse={() => setQuickAccessCollapsed((c) => !c)}
-                onTambahOrderClick={handleTambahOrderClick}
-              />
-            </div>
+            {hasAccess('Dashboard', 'view_quick_access') && (
+              <div className="flex-1 min-h-0">
+                <QuickAccessSection
+                  collapsed={quickAccessCollapsed}
+                  onToggleCollapse={() => setQuickAccessCollapsed((c) => !c)}
+                  onTambahOrderClick={handleTambahOrderClick}
+                  onInputStokClick={handleInputStokClick}
+                />
+              </div>
+            )}
           </div>
         </Card>
       </div>
@@ -103,6 +116,12 @@ const Dashboard = () => {
           // Handle reopen if needed
           setShowRequestModal(true);
         }}
+      />
+
+      {/* Input Stok Modal */}
+      <InputStokModal
+        open={showInputStokModal}
+        onClose={handleInputStokModalClose}
       />
     </div>
   );

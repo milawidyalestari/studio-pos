@@ -56,7 +56,7 @@ const OrderTable = ({ orders, onUpdateStatus, onOrderClick, onEditOrder, onDelet
       case 'Cek File': return 'bg-blue-100 text-blue-800';
       case 'Revisi': return 'bg-orange-100 text-orange-800';
       case 'Konfirmasi': return 'bg-yellow-100 text-yellow-800';
-      case 'Export': return 'bg-orange-100 text-orange-800';
+      case 'Menunggu Pembayaran': return 'bg-orange-100 text-orange-800';
       case 'Proses Cetak': return 'bg-indigo-100 text-indigo-800';
       case 'Done': return 'bg-green-100 text-green-800';
       default: return 'bg-gray-100 text-gray-800';
@@ -67,9 +67,9 @@ const OrderTable = ({ orders, onUpdateStatus, onOrderClick, onEditOrder, onDelet
     switch (currentStatus) {
       case 'Design': return 'Cek File';
       case 'Cek File': return 'Konfirmasi';
-      case 'Revisi': return 'Export';
-      case 'Konfirmasi': return 'Export';
-      case 'Export': return 'Proses Cetak';
+      case 'Revisi': return 'Menunggu Pembayaran';
+      case 'Konfirmasi': return 'Menunggu Pembayaran';
+      case 'Menunggu Pembayaran': return 'Proses Cetak';
       case 'Proses Cetak': return 'Done';
       case 'Done': return null;
       default: return null;
@@ -101,10 +101,10 @@ const OrderTable = ({ orders, onUpdateStatus, onOrderClick, onEditOrder, onDelet
             {orders.map((order) => {
               const currentStatus = order.order_statuses?.name || 'Design';
               const nextStatus = getNextStatus(currentStatus);
-              
+
               return (
-                <tr 
-                  key={order.id} 
+                <tr
+                  key={order.id}
                   className="hover:bg-gray-50 cursor-pointer"
                   onClick={() => handleRowClick(order)}
                 >
@@ -131,8 +131,8 @@ const OrderTable = ({ orders, onUpdateStatus, onOrderClick, onEditOrder, onDelet
                   })}</td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
                     <div className="flex space-x-2">
-                      <Button 
-                        size="sm" 
+                      <Button
+                        size="sm"
                         variant="outline"
                         onClick={(e) => {
                           e.stopPropagation();
@@ -141,8 +141,8 @@ const OrderTable = ({ orders, onUpdateStatus, onOrderClick, onEditOrder, onDelet
                       >
                         <Edit className="h-3 w-3" />
                       </Button>
-                      <Button 
-                        size="sm" 
+                      <Button
+                        size="sm"
                         variant="outline"
                         className="text-red-600 hover:text-red-700 hover:bg-red-50"
                         onClick={(e) => handleDeleteClick(e, order)}
@@ -164,7 +164,7 @@ const OrderTable = ({ orders, onUpdateStatus, onOrderClick, onEditOrder, onDelet
           <AlertDialogHeader>
             <AlertDialogTitle>Hapus Order</AlertDialogTitle>
             <AlertDialogDescription>
-              Apakah Anda yakin ingin menghapus order ini? 
+              Apakah Anda yakin ingin menghapus order ini?
               <br />
               <strong>Order #{orderToDelete?.order_number}</strong> - <strong>{orderToDelete?.customer_name}</strong>
               <br />
@@ -173,7 +173,7 @@ const OrderTable = ({ orders, onUpdateStatus, onOrderClick, onEditOrder, onDelet
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel onClick={(e) => { e.stopPropagation(); handleCancelDelete(); }}>Batal</AlertDialogCancel>
-            <AlertDialogAction 
+            <AlertDialogAction
               onClick={(e) => { e.stopPropagation(); handleConfirmDelete(); }}
               className="bg-red-600 hover:bg-red-700"
             >

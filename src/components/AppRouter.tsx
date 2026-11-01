@@ -11,13 +11,13 @@ export const AppRouter: React.FC<AppRouterProps> = ({ children }) => {
   const location = useLocation();
   const { appState, currentUser } = useNativeApp();
 
-  // Handle navigation after login success
+  // Note: "/" route is already configured to show Home page in AppNative.tsx
+  // No automatic redirect needed - user will stay on Home after login
   useEffect(() => {
-    if (appState === 'ready' && currentUser && location.pathname === '/') {
-      console.log('🎯 User logged in, redirecting to dashboard');
-      navigate('/dashboard', { replace: true });
+    if (appState === 'ready' && currentUser) {
+      console.log('✅ User logged in, staying on current page:', location.pathname);
     }
-  }, [appState, currentUser, location.pathname, navigate]);
+  }, [appState, currentUser, location.pathname]);
 
   return <>{children}</>;
 };

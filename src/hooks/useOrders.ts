@@ -4,6 +4,7 @@ import { databaseService } from '@/services/databaseService';
 import { useToast } from '@/hooks/use-toast';
 import type { Database } from '@/integrations/supabase/types';
 import { OrderWithItems } from '@/types';
+import { reduceMaterialStock, restoreMaterialStock } from '@/services/orderService';
 
 type Order = Database['public']['Tables']['orders']['Row'];
 type OrderInsert = Database['public']['Tables']['orders']['Insert'];
@@ -31,7 +32,7 @@ const createNotification = async (
     const { authService } = await import('@/services/authService');
     const currentUser = authService.getCurrentUser();
     const userName = currentUser?.nama || currentUser?.username || 'System';
-    
+
     await databaseService.create('notifications', {
       type,
       message,
@@ -55,8 +56,15 @@ export const useOrders = (options?: { enableAutoRefresh?: boolean }) => {
     queryKey: ['orders'],
     queryFn: async () => {
       try {
+        // Use optimized single-JOIN IPC handler if running in Electron
+        if (window.electronAPI?.orders?.getAll) {
+          const result = await window.electronAPI.orders.getAll();
+          return (result || []) as OrderWithItemsExtended[];
+        }
+
+        // Fallback (Supabase / browser mode): original N+1 approach
         await databaseService.initialize();
-        
+
         // Get orders with related data
         const ordersData = await databaseService.query('orders', {
           orderBy: { column: 'created_at', direction: 'desc' }
@@ -70,25 +78,25 @@ export const useOrders = (options?: { enableAutoRefresh?: boolean }) => {
             });
 
             // Get related data
-            const orderStatus = order.status_id ? 
+            const orderStatus = order.status_id ?
               await databaseService.query('order_statuses', {
                 where: { id: order.status_id },
                 limit: 1
               }) : [];
 
-            const admin = order.admin_id ? 
+            const admin = order.admin_id ?
               await databaseService.query('employees', {
                 where: { id: order.admin_id },
                 limit: 1
               }) : [];
 
-            const desainer = order.desainer_id ? 
+            const desainer = order.desainer_id ?
               await databaseService.query('employees', {
                 where: { id: order.desainer_id },
                 limit: 1
               }) : [];
 
-            const paymentType = order.payment_type_id ? 
+            const paymentType = order.payment_type_id ?
               await databaseService.query('payment_types', {
                 where: { id: order.payment_type_id },
                 limit: 1
@@ -111,7 +119,7 @@ export const useOrders = (options?: { enableAutoRefresh?: boolean }) => {
         return [];
       }
     },
-    refetchInterval: enableAutoRefresh ? 3000 : false, // conditional polling
+    refetchInterval: enableAutoRefresh ? 30000 : false, // conditional polling (30 seconds)
     refetchOnWindowFocus: enableAutoRefresh, // conditional refetch on focus
   });
 
@@ -119,24 +127,57 @@ export const useOrders = (options?: { enableAutoRefresh?: boolean }) => {
     mutationFn: async ({ orderData, items }: { orderData: OrderInsert; items: OrderItemInsert[] }) => {
       try {
         await databaseService.initialize();
-        
+
         // Add payment_update timestamp when creating order
         const orderDataWithPaymentUpdate = {
           ...orderData,
           payment_update: new Date().toISOString()
         };
 
-        // First create the order
-        const order = await databaseService.create('orders', orderDataWithPaymentUpdate);
+        // Try to create the order, with retry on duplicate key
+        let order: any;
+        try {
+          order = await databaseService.create('orders', orderDataWithPaymentUpdate);
+        } catch (createError: any) {
+          // If duplicate key error on order_number, regenerate and retry once
+          if (createError?.message?.includes('orders_order_number_key')) {
+            console.warn('⚠️ Duplicate order_number detected, regenerating and retrying...');
+            const { generateOrderNumber } = await import('@/services/orderService');
+            const newOrderNumber = await generateOrderNumber();
+            console.log('🔢 New order number:', newOrderNumber);
+            orderDataWithPaymentUpdate.order_number = newOrderNumber;
+            order = await databaseService.create('orders', orderDataWithPaymentUpdate);
+          } else {
+            throw createError;
+          }
+        }
 
         // Then create the order items
+        const isFullPayment = (Number(orderData.total_amount) || 0) <= (Number(orderData.down_payment) || 0) && (Number(orderData.total_amount) || 0) > 0;
         const orderItems = items.map(item => ({
           ...item,
-          order_id: order.id
+          order_id: order.id,
+          is_paid: isFullPayment ? true : (item.is_paid || false)
         }));
 
         for (const item of orderItems) {
           await databaseService.create('order_items', item);
+        }
+
+        // Check if initial status is production status - reduce stock if yes
+        if (orderData.status_id) {
+          const statusData = await databaseService.query('order_statuses', {
+            where: { id: orderData.status_id },
+            limit: 1
+          });
+          const statusName = statusData[0]?.name?.toLowerCase() || '';
+          const productionStatuses = ['proses cetak', 'processing', 'done', 'completed', 'selesai'];
+          const isProductionStatus = productionStatuses.includes(statusName);
+
+          if (isProductionStatus && orderItems.length > 0) {
+            console.log('✅ New order created with production status, reducing material stock');
+            await reduceMaterialStock(orderItems);
+          }
         }
 
         return order;
@@ -148,7 +189,7 @@ export const useOrders = (options?: { enableAutoRefresh?: boolean }) => {
     onSuccess: async (order) => {
       queryClient.invalidateQueries({ queryKey: ['orders'] });
       queryClient.invalidateQueries({ queryKey: ['today-order-stats'] });
-      
+
       // Create notification for new order
       await createNotification(
         'order_created',
@@ -171,47 +212,107 @@ export const useOrders = (options?: { enableAutoRefresh?: boolean }) => {
     mutationFn: async ({ orderId, orderData, items }: { orderId: string; orderData: OrderUpdate; items?: OrderItemInsert[] }) => {
       try {
         await databaseService.initialize();
-        
+
         // Get original order to compare status
         const originalOrders = await databaseService.query('orders', {
           where: { id: orderId },
           limit: 1
         });
         const originalOrder = originalOrders[0];
-        
+
         if (!originalOrder) {
           throw new Error('Order not found');
         }
-        
+
+        // Get original order items for stock restoration if needed
+        const originalOrderItems = await databaseService.query('order_items', {
+          where: { order_id: orderId }
+        });
+
+        // Check if status changed to/from production status
+        const originalStatusData = originalOrder.status_id ?
+          await databaseService.query('order_statuses', {
+            where: { id: originalOrder.status_id },
+            limit: 1
+          }) : [];
+        const originalStatusName = originalStatusData[0]?.name?.toLowerCase() || '';
+
+        const newStatusData = orderData.status_id ?
+          await databaseService.query('order_statuses', {
+            where: { id: orderData.status_id },
+            limit: 1
+          }) : [];
+        const newStatusName = newStatusData[0]?.name?.toLowerCase() || '';
+
+        const productionStatuses = ['proses cetak', 'processing', 'done', 'completed', 'selesai'];
+        const wasProductionStatus = productionStatuses.includes(originalStatusName);
+        const isProductionStatus = productionStatuses.includes(newStatusName);
+
+        console.log('🔍 Status change check:', {
+          originalStatus: originalStatusName,
+          newStatus: newStatusName,
+          wasProduction: wasProductionStatus,
+          isProduction: isProductionStatus
+        });
+
         // Don't manually set payment_update here - let the database trigger handle it
         // The trigger will only update payment_update when down_payment or pelunasan actually changes
         const updateData = { ...orderData };
 
-        // Update the order
         const updatedOrder = await databaseService.update('orders', orderId, updateData);
 
-        // Only update order items if items is provided and not empty
         if (items && items.length > 0) {
-          // Delete existing order items
           const existingItems = await databaseService.query('order_items', {
             where: { order_id: orderId }
           });
-          
-          for (const item of existingItems) {
-            await databaseService.delete('order_items', item.id);
-          }
-          
-          // Insert new items
-          const newItems = items.map(item => ({
-            ...item,
-            order_id: updatedOrder.id
-          }));
 
-          if (newItems.length > 0) {
-            for (const item of newItems) {
-              await databaseService.create('order_items', item);
+          const operations = [
+            ...existingItems.map(item => ({
+              type: 'delete' as const,
+              table: 'order_items',
+              id: item.id
+            })),
+            ...items.map(item => ({
+              type: 'create' as const,
+              table: 'order_items',
+              data: {
+                ...item,
+                order_id: updatedOrder.id
+              }
+            }))
+          ];
+
+          if (window.electronAPI?.database?.transaction) {
+            await window.electronAPI.database.transaction(operations);
+          } else {
+            for (const item of existingItems) {
+              await databaseService.delete('order_items', item.id);
+            }
+            for (const item of items) {
+              await databaseService.create('order_items', {
+                ...item,
+                order_id: updatedOrder.id
+              });
             }
           }
+        }
+
+        // Handle material stock changes based on status change
+        if (!wasProductionStatus && isProductionStatus) {
+          // Status changed TO production - reduce stock
+          const itemsToProcess = items && items.length > 0 ? items : originalOrderItems;
+          if (itemsToProcess && itemsToProcess.length > 0) {
+            console.log('✅ Status changed to production, reducing material stock');
+            await reduceMaterialStock(itemsToProcess);
+          }
+        } else if (wasProductionStatus && !isProductionStatus) {
+          // Status changed FROM production to non-production - restore stock
+          if (originalOrderItems && originalOrderItems.length > 0) {
+            console.log('✅ Status changed from production, restoring material stock');
+            await restoreMaterialStock(originalOrderItems);
+          }
+        } else {
+          console.log('ℹ️ No material stock adjustment needed');
         }
 
         return { updatedOrder, originalOrder, statusChanged: originalOrder?.status_id !== orderData.status_id };
@@ -224,10 +325,9 @@ export const useOrders = (options?: { enableAutoRefresh?: boolean }) => {
     onSuccess: async ({ updatedOrder, originalOrder, statusChanged }) => {
       queryClient.invalidateQueries({ queryKey: ['orders'] });
       queryClient.invalidateQueries({ queryKey: ['today-order-stats'] });
-      
-      // Create notification based on what changed
+      queryClient.invalidateQueries({ queryKey: ['cashierTransactions', 'dashboard'] });
+
       if (statusChanged && updatedOrder.status_id) {
-        // Status changed notification
         await createNotification(
           'order_processing',
           `Status orderan ${updatedOrder.nomor_order || originalOrder?.nomor_order} telah diubah`,
@@ -235,7 +335,6 @@ export const useOrders = (options?: { enableAutoRefresh?: boolean }) => {
           { nomor_order: updatedOrder.nomor_order, status_id: updatedOrder.status_id }
         );
       } else {
-        // General update notification
         await createNotification(
           'order_updated',
           `Orderan ${updatedOrder.nomor_order || originalOrder?.nomor_order} telah diperbarui`,
@@ -263,18 +362,18 @@ export const useOrders = (options?: { enableAutoRefresh?: boolean }) => {
         select: 'nomor_order',
         limit: 1
       });
-      
+
       // Use the deleteOrderFromDatabase service which handles stock restoration
       const { deleteOrderFromDatabase } = await import('@/services/deleteOrderService');
       await deleteOrderFromDatabase(orderId);
-      
+
       return orderToDelete;
     },
     onSuccess: async (orderToDelete) => {
       queryClient.invalidateQueries({ queryKey: ['orders'] });
       queryClient.invalidateQueries({ queryKey: ['today-order-stats'] });
-      
-      // Create notification for deleted order
+      queryClient.invalidateQueries({ queryKey: ['cashierTransactions', 'dashboard'] });
+
       await createNotification(
         'order_deleted',
         `Orderan ${orderToDelete?.nomor_order || 'telah'} dihapus`,
@@ -308,14 +407,14 @@ export const useOrders = (options?: { enableAutoRefresh?: boolean }) => {
 
 export const useTodayOrderStats = (options?: { enableAutoRefresh?: boolean }) => {
   const { enableAutoRefresh = false } = options || {};
-  
+
   return useQuery({
     queryKey: ['today-order-stats'],
     queryFn: async () => {
       const today = new Date();
       const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate()).toISOString();
       const todayEnd = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1).toISOString();
-      
+
       // Ambil semua order hari ini berdasarkan created_at untuk pendapatan dan transaksi
       const todayOrders = await databaseService.query('orders', {
         select: 'total_amount, desainer_id',
@@ -324,21 +423,21 @@ export const useTodayOrderStats = (options?: { enableAutoRefresh?: boolean }) =>
           created_at_lt: todayEnd
         }
       });
-      
+
       const orders = todayOrders || [];
-      
+
       // Ambil SEMUA order yang belum memiliki designer (belum diproses)
       // Tidak peduli kapan dibuat atau apakah deadline sudah lewat
       const unprocessedOrders = await databaseService.query('orders', {
         select: 'id',
         where: { desainer_id: null }
       });
-      
+
       // Hitung statistik
       const totalPendapatan = orders.reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
       const totalTransaksi = orders.length;
       const belumDiproses = (unprocessedOrders || []).length; // Semua orderan tanpa designer
-      
+
       return { totalPendapatan, totalTransaksi, belumDiproses };
     },
     refetchInterval: enableAutoRefresh ? 3000 : false,

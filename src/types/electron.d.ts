@@ -12,7 +12,13 @@ declare global {
         create: (table: string, data: any) => Promise<any>;
         update: (table: string, id: string, data: any) => Promise<any>;
         delete: (table: string, id: string) => Promise<void>;
+        deleteWhere: (table: string, where: any) => Promise<void>;
         transaction: (operations: any[]) => Promise<any[]>;
+        updateConfig: (config: any) => Promise<any>;
+        getConfig: () => Promise<any>;
+      };
+      orders: {
+        getAll: () => Promise<any[]>;
       };
       dialog: {
         showOpenDialog: (options: any) => Promise<{
@@ -29,8 +35,18 @@ declare global {
         getPlatform: () => string;
         isDev: () => boolean;
       };
+      print?: {
+        print: (options: { html: string; printer?: string; copies?: number; pageWidth?: number }) => Promise<boolean>;
+        getPrinters: () => Promise<any[]>;
+      };
+      shift?: {
+        getActive: (userId: string) => Promise<{ data?: any; error?: string }>;
+        open: (userId: string, startingCash: number) => Promise<{ data?: any; error?: string }>;
+        close: (shiftId: string, actualCash: number, expectedCash: number, notes: string) => Promise<{ data?: any; error?: string }>;
+        getHistory: () => Promise<{ data?: any[]; error?: string }>;
+      };
     };
   }
 }
 
-export {};
+export { };

@@ -19,6 +19,7 @@ interface UseCashDrawerReturn {
   error: string | null;
   availablePorts: any[];
   openCashDrawer: (options?: CashDrawerOptions) => Promise<CashDrawerResult>;
+  openViaPrinter: (options?: { printerName?: string }) => Promise<CashDrawerResult>;
   testCashDrawer: (options?: CashDrawerOptions) => Promise<CashDrawerResult>;
   listAvailablePorts: () => Promise<void>;
   clearError: () => void;
@@ -79,6 +80,28 @@ export const useCashDrawer = (): UseCashDrawerReturn => {
     }
   }, []);
 
+  const openViaPrinter = useCallback(async (options: { printerName?: string } = {}): Promise<CashDrawerResult> => {
+    if (!window.electronAPI?.cashdrawer?.openViaPrinter) {
+      const errorMsg = 'Cash drawer via printer API not available.';
+      setError(errorMsg);
+      throw new Error(errorMsg);
+    }
+
+    setIsOpening(true);
+    setError(null);
+
+    try {
+      const result = await window.electronAPI.cashdrawer.openViaPrinter(options);
+      return result;
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Failed to open cash drawer via printer';
+      setError(errorMsg);
+      throw err;
+    } finally {
+      setIsOpening(false);
+    }
+  }, []);
+
   const listAvailablePorts = useCallback(async (): Promise<void> => {
     if (!window.electronAPI?.cashdrawer) {
       const errorMsg = 'Cash drawer API not available. Make sure you are running in Electron.';
@@ -111,6 +134,7 @@ export const useCashDrawer = (): UseCashDrawerReturn => {
     error,
     availablePorts,
     openCashDrawer,
+    openViaPrinter,
     testCashDrawer,
     listAvailablePorts,
     clearError,

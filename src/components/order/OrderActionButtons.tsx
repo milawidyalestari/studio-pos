@@ -22,22 +22,22 @@ interface OrderActionButtonsProps {
   hasPostConfirmationChanges?: boolean;
 }
 
-const OrderActionButtons = ({ 
-  onNew, 
-  onSave, 
+const OrderActionButtons = ({
+  onNew,
+  onSave,
   onConfirm,
-  onSubmit, 
+  onSubmit,
   onPrintSPK,
   onPrintReceipt,
   onPrintNota,
   onPrintPelunasan,
-  isSaving, 
-  hasUnsavedChanges, 
-  children, 
-  disabledPrintSPK, 
-  disabledSaveOrder, 
-  isEditingItem, 
-  isEditMode, 
+  isSaving,
+  hasUnsavedChanges,
+  children,
+  disabledPrintSPK,
+  disabledSaveOrder,
+  isEditingItem,
+  isEditMode,
   hasEditChanges,
   isConfirmed,
   hasPostConfirmationChanges
@@ -50,41 +50,22 @@ const OrderActionButtons = ({
           {isEditMode && (
             <Button type="button" variant="outline" onClick={onNew}>Baru</Button>
           )}
-          {/* Show "Save Order" button on the left only in edit mode */}
-          {isEditMode && (
-            <Button 
-              type="button" 
-              onClick={onSave}
-              disabled={isSaving || disabledSaveOrder || isEditingItem || (isEditMode && !hasEditChanges)}
-              className={
-                isSaving || disabledSaveOrder || isEditingItem || (isEditMode && !hasEditChanges)
-                  ? "bg-gray-300 text-gray-500 cursor-not-allowed"
-                  : hasUnsavedChanges || hasEditChanges
+          {/* Combined Save Order button (always on the left) */}
+          <Button
+            type="button"
+            onClick={onSave}
+            disabled={isSaving || disabledSaveOrder || isEditingItem || (isEditMode && !hasEditChanges)}
+            className={
+              isSaving || disabledSaveOrder || isEditingItem || (isEditMode && !hasEditChanges)
+                ? "bg-gray-300 text-gray-500 cursor-not-allowed"
+                : hasUnsavedChanges || hasEditChanges
                   ? "bg-[#0050C8] hover:bg-[#003a9b] text-white"
                   : "bg-white text-gray-700 border border-gray-300"
-              }
-              variant={hasUnsavedChanges || hasEditChanges ? "default" : "outline"}
-            >
-              {isSaving ? "Save Order" : "Save Order"}
-            </Button>
-          )}
-          {onConfirm && isEditMode && (
-            <Button 
-              type="button" 
-              onClick={onConfirm}
-              disabled={isSaving || disabledSaveOrder || isEditingItem || (isEditMode && !hasEditChanges)}
-              className={
-                isSaving || disabledSaveOrder || isEditingItem || (isEditMode && !hasEditChanges)
-                  ? "bg-gray-300 text-gray-500 cursor-not-allowed"
-                  : hasUnsavedChanges || hasEditChanges
-                  ? "bg-[#0050C8] hover:bg-[#003a9b] text-white"
-                  : "bg-white text-gray-700 border border-gray-300"
-              }
-              variant={hasUnsavedChanges || hasEditChanges ? "default" : "outline"}
-            >
-              Konfirmasi
-            </Button>
-          )}
+            }
+            variant={hasUnsavedChanges || hasEditChanges ? "default" : "outline"}
+          >
+            {isSaving ? "Save Order" : "Save Order"}
+          </Button>
           {onPrintSPK && isEditMode && (
             <Button
               type="button"
@@ -103,28 +84,11 @@ const OrderActionButtons = ({
         <div className="flex items-center gap-2">
           {children}
           <div className="flex space-x-2">
-            {/* Show "Save Order" button on the right when creating new order (not in edit mode) */}
-            {!isEditMode && (
-              <Button 
-                type="button" 
-                onClick={onSave}
-                disabled={isSaving || disabledSaveOrder || isEditingItem}
-                className={
-                  isSaving || disabledSaveOrder || isEditingItem
-                    ? "bg-gray-300 text-gray-500 cursor-not-allowed"
-                    : hasUnsavedChanges
-                    ? "bg-[#0050C8] hover:bg-[#003a9b] text-white"
-                    : ""
-                }
-                variant={hasUnsavedChanges && !disabledSaveOrder && !isEditingItem ? "default" : "outline"}
-              >
-                {isSaving ? "Save Order" : "Save Order"}
-              </Button>
-            )}
+            {/* Show "Save Order" button on the right when creating new order (not in edit mode) - REMOVED, kept only on the left */}
             {onPrintNota && (
-              <Button 
-                type="button" 
-                variant="outline" 
+              <Button
+                type="button"
+                variant="outline"
                 onClick={onPrintNota}
                 className="bg-[#0050C8] hover:bg-[#003a9b] text-white"
               >
@@ -132,9 +96,9 @@ const OrderActionButtons = ({
               </Button>
             )}
             {onPrintPelunasan && (
-              <Button 
-                type="button" 
-                variant="outline" 
+              <Button
+                type="button"
+                variant="outline"
                 onClick={onPrintPelunasan}
                 className="text-sm bg-[#0050C8] hover:bg-[#003a9b] text-white"
               >

@@ -1,9 +1,19 @@
+/**
+ * Format currency untuk Indonesia (IDR)
+ * Menggunakan titik (.) sebagai pemisah ribuan, TANPA desimal
+ * Contoh: 17000 -> "Rp 17.000"
+ */
 export const formatCurrency = (amount: number | string): string => {
   const numAmount = typeof amount === 'string' ? parseFloat(amount.replace(/[^\d.-]/g, '')) : amount;
   
-  if (isNaN(numAmount)) return 'IDR 0';
+  if (isNaN(numAmount)) return 'Rp 0';
   
-  return `IDR ${numAmount.toLocaleString('id-ID')}`;
+  // Format dengan pemisah ribuan (titik) tanpa desimal
+  // Menggunakan Math.round untuk memastikan tidak ada desimal
+  return `Rp ${Math.round(numAmount).toLocaleString('id-ID', { 
+    minimumFractionDigits: 0, 
+    maximumFractionDigits: 0 
+  })}`;
 };
 
 export const formatDate = (date: string | Date): string => {
@@ -73,8 +83,11 @@ export const formatCurrencyInput = (value: string | number): string => {
   // Handle invalid numbers
   if (isNaN(numValue)) return '';
   
-  // Format with thousands separator (period for Indonesian)
-  return numValue.toLocaleString('id-ID');
+  // Format with thousands separator (period for Indonesian) WITHOUT decimals
+  return numValue.toLocaleString('id-ID', { 
+    minimumFractionDigits: 0, 
+    maximumFractionDigits: 0 
+  });
 };
 
 export const parseCurrencyInput = (formattedValue: string): number => {
@@ -89,6 +102,34 @@ export const parseCurrencyInput = (formattedValue: string): number => {
   return isNaN(result) ? 0 : result;
 };
 
+/**
+ * Format currency untuk display (sama dengan formatCurrency)
+ * Menggunakan titik (.) sebagai pemisah ribuan, TANPA desimal
+ * Contoh: 17000 -> "Rp 17.000"
+ */
 export const formatCurrencyDisplay = (amount: number): string => {
-  return `IDR ${amount.toLocaleString('id-ID')}`;
+  // Format dengan pemisah ribuan (titik) tanpa desimal
+  return `Rp ${Math.round(amount).toLocaleString('id-ID', { 
+    minimumFractionDigits: 0, 
+    maximumFractionDigits: 0 
+  })}`;
+};
+
+/**
+ * Format angka dengan pemisah ribuan TANPA prefix "Rp"
+ * Digunakan untuk harga beli, harga jual, atau angka biasa
+ * Contoh: 17000 -> "17.000"
+ */
+export const formatNumber = (amount: number | string): string => {
+  // Konversi ke number jika string
+  const numAmount = typeof amount === 'string' ? parseFloat(amount.replace(/[^\d.-]/g, '')) : amount;
+  
+  // Handle invalid numbers
+  if (isNaN(numAmount)) return '0';
+  
+  // Format dengan pemisah ribuan (titik) tanpa desimal, tanpa prefix Rp
+  return Math.round(numAmount).toLocaleString('id-ID', { 
+    minimumFractionDigits: 0, 
+    maximumFractionDigits: 0 
+  });
 };

@@ -1,0 +1,317 @@
+╔════════════════════════════════════════════════════════════════════════════╗
+║     SERVER SETUP FROM SCRATCH - QUICK START (15 minutes)                   ║
+║                                                                             ║
+║  Setup server PostgreSQL fresh dengan restore backup                       ║
+╚════════════════════════════════════════════════════════════════════════════╝
+
+═══════════════════════════════════════════════════════════════════════════════
+OVERVIEW
+═══════════════════════════════════════════════════════════════════════════════
+
+ASUMSI:
+  ✓ PostgreSQL sudah terinstall (fresh, belum ada database)
+  ✓ File full_backup.sql sudah tersedia
+  ✓ Firewall belum dikonfigurasi
+
+HASIL:
+  ✓ PostgreSQL siap untuk network
+  ✓ Database sudah di-restore dari backup
+  ✓ Client bisa connect dari komputer lain
+
+═══════════════════════════════════════════════════════════════════════════════
+STEP 1: VERIFIKASI POSTGRESQL (2 minutes)
+═══════════════════════════════════════════════════════════════════════════════
+
+1.1 BUKA COMMAND PROMPT
+───────────────────────
+Win+R → cmd → Enter
+
+1.2 TEST KONEKSI
+────────────────
+  psql -U postgres -c "SELECT 1;"
+
+Output:
+  ?column?
+  ----------
+          1
+
+Jika berhasil, PostgreSQL sudah terinstall dengan benar.
+
+═══════════════════════════════════════════════════════════════════════════════
+STEP 2: KONFIGURASI POSTGRESQL (5 minutes)
+═══════════════════════════════════════════════════════════════════════════════
+
+2.1 EDIT postgresql.conf
+────────────────────────
+File: C:\Program Files\PostgreSQL\15\data\postgresql.conf
+
+Buka dengan Notepad atau VSCode.
+
+Cari baris (Ctrl+F):
+  #listen_addresses = 'localhost'
+
+Ubah menjadi:
+  listen_addresses = '*'
+
+Simpan file (Ctrl+S).
+
+2.2 EDIT pg_hba.conf
+────────────────────
+File: C:\Program Files\PostgreSQL\15\data\pg_hba.conf
+
+Buka dengan Notepad atau VSCode.
+
+Scroll ke bawah, cari:
+  # IPv4 local connections:
+  host    all    all    127.0.0.1/32    md5
+
+Tambahkan baris baru di bawahnya:
+  # IPv4 remote connections
+  host    all    all    0.0.0.0/0    md5
+
+Simpan file (Ctrl+S).
+
+2.3 RESTART POSTGRESQL
+──────────────────────
+Command Prompt as Administrator:
+  net stop postgresql-x64-15
+  net start postgresql-x64-15
+
+Output:
+  The PostgreSQL Database Server 15 service is stopping.
+  The PostgreSQL Database Server 15 service has stopped.
+  The PostgreSQL Database Server 15 service is starting.
+  The PostgreSQL Database Server 15 service has started successfully.
+
+═══════════════════════════════════════════════════════════════════════════════
+STEP 3: KONFIGURASI FIREWALL (3 minutes)
+═══════════════════════════════════════════════════════════════════════════════
+
+3.1 BUKA FIREWALL SETTINGS
+──────────────────────────
+Win+R → wf.msc → Enter
+
+3.2 BUAT INBOUND RULE
+─────────────────────
+1. Klik "Inbound Rules" (di sebelah kiri)
+2. Klik "New Rule" (di sebelah kanan)
+3. Pilih "Port" → Next
+4. Pilih "TCP" → Port: 5432 → Next
+5. Pilih "Allow the connection" → Next
+6. Centang semua (Domain, Private, Public) → Next
+7. Nama: "PostgreSQL" → Finish
+
+3.3 VERIFIKASI
+──────────────
+Di Inbound Rules, cari "PostgreSQL".
+Seharusnya ada dengan status "Enabled".
+
+═══════════════════════════════════════════════════════════════════════════════
+STEP 4: RESTORE DATABASE (5 minutes)
+═══════════════════════════════════════════════════════════════════════════════
+
+4.1 BUAT DATABASE BARU
+──────────────────────
+Command Prompt:
+  psql -U postgres
+
+Di dalam psql:
+  CREATE DATABASE studio_pos_prod;
+  \q
+
+4.2 RESTORE BACKUP
+──────────────────
+Command Prompt:
+  cd "c:\Main Folder\Downloads\studio-post\studio-pos\database"
+  psql -U postgres -d studio_pos_prod < full_backup.sql
+
+Tunggu sampai selesai (akan muncul banyak output).
+
+Jika ada warning tentang JSON, itu normal. Lanjutkan.
+
+4.3 VERIFIKASI RESTORE
+──────────────────────
+Command Prompt:
+  psql -U postgres -d studio_pos_prod -c "\dt"
+
+Output seharusnya:
+  List of relations
+  Schema |        Name         | Type  | Owner
+  -------+---------------------+-------+--------
+  public | cashier_transaction | table | postgres
+  public | categories          | table | postgres
+  ...
+  (25 rows)
+
+Jika ada 25 tabel, BERHASIL! ✅
+
+═══════════════════════════════════════════════════════════════════════════════
+STEP 5: DAPATKAN IP ADDRESS SERVER (1 minute)
+═══════════════════════════════════════════════════════════════════════════════
+
+5.1 BUKA COMMAND PROMPT
+───────────────────────
+  ipconfig
+
+5.2 CARI IPv4 ADDRESS
+─────────────────────
+Output:
+  Ethernet adapter Ethernet:
+     IPv4 Address. . . . . . . . . . . : 192.168.1.100
+     Subnet Mask . . . . . . . . . . . : 255.255.255.0
+     Default Gateway . . . . . . . . . : 192.168.1.1
+
+💾 CATAT IP INI (contoh: 192.168.1.100)
+
+═══════════════════════════════════════════════════════════════════════════════
+VERIFIKASI SERVER SETUP LENGKAP
+═══════════════════════════════════════════════════════════════════════════════
+
+TEST 1: CEK POSTGRESQL RUNNING
+──────────────────────────────
+  psql -U postgres -c "SELECT 1;"
+
+Output:
+  ?column?
+  ----------
+          1
+
+TEST 2: CEK DATABASE ADA
+────────────────────────
+  psql -U postgres -l | grep studio_pos_prod
+
+Output:
+  studio_pos_prod | postgres | UTF8 | en_US.UTF-8 | en_US.UTF-8 |
+
+TEST 3: CEK TABEL ADA
+─────────────────────
+  psql -U postgres -d studio_pos_prod -c "\dt"
+
+Output:
+  List of relations
+  ...
+  (25 rows)
+
+TEST 4: CEK DATA ADA
+────────────────────
+  psql -U postgres -d studio_pos_prod -c "SELECT COUNT(*) FROM orders;"
+
+Output:
+  count
+  -------
+    150
+
+TEST 5: CEK NETWORK LISTENING
+──────────────────────────────
+  netstat -an | findstr 5432
+
+Output:
+  TCP    0.0.0.0:5432    0.0.0.0:0    LISTENING
+
+Jika semua test berhasil, SERVER SIAP! ✅
+
+═══════════════════════════════════════════════════════════════════════════════
+QUICK COMMAND REFERENCE
+═══════════════════════════════════════════════════════════════════════════════
+
+SETUP:
+  psql -U postgres -c "SELECT 1;"                    # Test koneksi
+  psql -U postgres -c "CREATE DATABASE studio_pos_prod;"
+  psql -U postgres -d studio_pos_prod < full_backup.sql
+  psql -U postgres -d studio_pos_prod -c "\dt"       # Verifikasi
+
+RESTART:
+  net stop postgresql-x64-15
+  net start postgresql-x64-15
+
+VERIFIKASI:
+  psql -U postgres -l | grep studio_pos_prod         # Cek database
+  psql -U postgres -d studio_pos_prod -c "\dt"       # Cek tabel
+  psql -U postgres -d studio_pos_prod -c "SELECT COUNT(*) FROM orders;"
+  netstat -an | findstr 5432                         # Cek network
+  ipconfig                                            # Dapatkan IP
+
+═══════════════════════════════════════════════════════════════════════════════
+TROUBLESHOOTING
+═══════════════════════════════════════════════════════════════════════════════
+
+❌ "psql: command not found"
+   → PostgreSQL PATH belum di-set
+   → Tambahkan: C:\Program Files\PostgreSQL\15\bin ke PATH
+   → Restart Command Prompt
+
+❌ "Connection refused"
+   → PostgreSQL tidak running
+   → net stop postgresql-x64-15 && net start postgresql-x64-15
+
+❌ "Database does not exist"
+   → Buat database: CREATE DATABASE studio_pos_prod;
+   → Restore backup: psql -U postgres -d studio_pos_prod < full_backup.sql
+
+❌ "invalid input syntax for type json"
+   → Normal saat restore, lanjutkan
+   → Restore akan selesai dengan benar
+
+❌ Firewall tidak bisa diakses
+   → Buka Command Prompt as Administrator
+   → Jalankan: wf.msc
+
+═══════════════════════════════════════════════════════════════════════════════
+CHECKLIST
+═══════════════════════════════════════════════════════════════════════════════
+
+POSTGRESQL:
+  [ ] PostgreSQL terinstall
+  [ ] Test koneksi berhasil: psql -U postgres -c "SELECT 1;"
+
+KONFIGURASI:
+  [ ] postgresql.conf sudah diubah (listen_addresses = '*')
+  [ ] pg_hba.conf sudah diubah (tambah remote connection)
+  [ ] PostgreSQL sudah di-restart
+
+FIREWALL:
+  [ ] Inbound Rule untuk port 5432 sudah dibuat
+  [ ] Rule status: Enabled
+
+DATABASE:
+  [ ] Database studio_pos_prod sudah dibuat
+  [ ] Backup sudah di-restore
+  [ ] 25 tabel ada
+  [ ] Data ada di tabel
+
+NETWORK:
+  [ ] PostgreSQL listening pada port 5432
+  [ ] IP address server sudah diketahui (192.168.1.100)
+
+═══════════════════════════════════════════════════════════════════════════════
+INFORMASI UNTUK CLIENT
+═══════════════════════════════════════════════════════════════════════════════
+
+Setelah server setup selesai, berikan informasi ini ke client:
+
+  DB_HOST=192.168.1.100     (IP server Anda)
+  DB_PORT=5432
+  DB_NAME=studio_pos_prod
+  DB_USER=postgres
+  DB_PASSWORD=123
+
+Client akan menggunakan informasi ini untuk connect ke server.
+
+═══════════════════════════════════════════════════════════════════════════════
+SETELAH SERVER SETUP SELESAI
+═══════════════════════════════════════════════════════════════════════════════
+
+1. Server PostgreSQL siap untuk network
+2. Database sudah di-restore dengan semua data
+3. Client bisa connect dari komputer lain
+4. Multiple client bisa connect ke database yang sama
+5. Backup database secara berkala
+
+═══════════════════════════════════════════════════════════════════════════════
+
+📚 Dokumentasi Lengkap: SERVER_SETUP_FROM_SCRATCH.md
+
+Estimated Time: 15 minutes
+Difficulty: Easy 🟢
+
+Generated: 2025-11-08

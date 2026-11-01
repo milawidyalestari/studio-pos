@@ -25,8 +25,8 @@ interface NativeLoginProps {
   onResetSetup?: () => void;
 }
 
-export const NativeLogin: React.FC<NativeLoginProps> = ({ 
-  onLoginSuccess, 
+export const NativeLogin: React.FC<NativeLoginProps> = ({
+  onLoginSuccess,
   onSetupRequired,
   onResetSetup
 }) => {
@@ -45,7 +45,7 @@ export const NativeLogin: React.FC<NativeLoginProps> = ({
     try {
       const detectionResult = await nativeDatabaseService.detectDatabase();
       setIsFirstRun(detectionResult.isFirstRun);
-      
+
       if (detectionResult.isFirstRun && onSetupRequired) {
         onSetupRequired();
       }
@@ -56,7 +56,7 @@ export const NativeLogin: React.FC<NativeLoginProps> = ({
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+
     if (!username.trim() || !password.trim()) {
       setError('Please enter both username and password');
       return;
@@ -91,10 +91,7 @@ export const NativeLogin: React.FC<NativeLoginProps> = ({
     }
   };
 
-  const handleQuickLogin = () => {
-    setUsername('admin');
-    setPassword('admin123');
-  };
+
 
   const handleResetSetup = () => {
     // Clear all setup-related localStorage data
@@ -102,7 +99,7 @@ export const NativeLogin: React.FC<NativeLoginProps> = ({
     localStorage.removeItem('database_setup_date');
     localStorage.removeItem('database_setup_skipped');
     localStorage.removeItem('database_config');
-    
+
     // Call the reset callback if provided
     if (onResetSetup) {
       onResetSetup();
@@ -113,26 +110,26 @@ export const NativeLogin: React.FC<NativeLoginProps> = ({
     return (
       <LoginWrapper>
         <Card className="w-full max-w-md mx-auto">
-        <CardHeader>
-          <CardTitle className="text-center">Welcome to Studio POS</CardTitle>
-          <CardDescription className="text-center">
-            This appears to be your first time running the application.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Alert className="mb-4">
-            <AlertCircle className="h-4 w-4" />
-            <AlertDescription>
-              Please complete the setup process first before logging in.
-            </AlertDescription>
-          </Alert>
-          {onSetupRequired && (
-            <Button onClick={onSetupRequired} className="w-full">
-              Go to Setup
-            </Button>
-          )}
-        </CardContent>
-      </Card>
+          <CardHeader>
+            <CardTitle className="text-center">Welcome to Studio POS</CardTitle>
+            <CardDescription className="text-center">
+              Sepertinya ini adalah pertama kalinya kamu menjalankan aplikasi ini.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Alert className="mb-4">
+              <AlertCircle className="h-4 w-4" />
+              <AlertDescription>
+                Silahkan lakukan setup terlebih dahulu sebelum login.
+              </AlertDescription>
+            </Alert>
+            {onSetupRequired && (
+              <Button onClick={onSetupRequired} className="w-full">
+                Pergi ke Setup
+              </Button>
+            )}
+          </CardContent>
+        </Card>
       </LoginWrapper>
     );
   }
@@ -140,126 +137,90 @@ export const NativeLogin: React.FC<NativeLoginProps> = ({
   return (
     <LoginWrapper>
       <Card className="w-full max-w-md mx-auto">
-      <CardHeader>
-        <CardTitle className="text-center flex items-center justify-center gap-2">
-          <LogIn className="h-5 w-5" />
-          Studio POS Login
-        </CardTitle>
-        <CardDescription className="text-center">
-          Enter your credentials to access the application
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={handleLogin} className="space-y-4">
-          {/* Username Field */}
-          <div className="space-y-2">
-            <Label htmlFor="username">Username</Label>
-            <Input
-              id="username"
-              type="text"
-              placeholder="Enter username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              disabled={isLoading}
-              required
-            />
-          </div>
-
-          {/* Password Field */}
-          <div className="space-y-2">
-            <Label htmlFor="password">Password</Label>
-            <div className="relative">
+        <CardHeader>
+          <CardTitle className="text-center flex items-center justify-center gap-2">
+            <LogIn className="h-5 w-5" />
+            Login Studio POS
+          </CardTitle>
+          <CardDescription className="text-center">
+            Masukkan kredensial Anda untuk mengakses aplikasi
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleLogin} className="space-y-4">
+            {/* Username Field */}
+            <div className="space-y-2">
+              <Label htmlFor="username">Username</Label>
               <Input
-                id="password"
-                type={showPassword ? 'text' : 'password'}
-                placeholder="Enter password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                id="username"
+                type="text"
+                placeholder="Masukkan username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
                 disabled={isLoading}
                 required
               />
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
-                onClick={() => setShowPassword(!showPassword)}
-                disabled={isLoading}
-              >
-                {showPassword ? (
-                  <EyeOff className="h-4 w-4" />
-                ) : (
-                  <Eye className="h-4 w-4" />
-                )}
-              </Button>
             </div>
-          </div>
 
-          {/* Error Message */}
-          {error && (
-            <Alert variant="destructive">
-              <AlertCircle className="h-4 w-4" />
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
+            {/* Password Field */}
+            <div className="space-y-2">
+              <Label htmlFor="password">Password</Label>
+              <div className="relative">
+                <Input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder="Masukkan password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  disabled={isLoading}
+                  required
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
+                  onClick={() => setShowPassword(!showPassword)}
+                  disabled={isLoading}
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </Button>
+              </div>
+            </div>
 
-          {/* Login Button */}
-          <Button 
-            type="submit" 
-            className="w-full" 
-            disabled={isLoading}
-          >
-            {isLoading ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                Signing In...
-              </>
-            ) : (
-              <>
-                <LogIn className="h-4 w-4 mr-2" />
-                Sign In
-              </>
+            {/* Error Message */}
+            {error && (
+              <Alert variant="destructive">
+                <AlertCircle className="h-4 w-4" />
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
             )}
-          </Button>
 
-          {/* Quick Login for Demo */}
-          <div className="text-center">
+            {/* Login Button */}
             <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleQuickLogin}
+              type="submit"
+              className="w-full"
               disabled={isLoading}
-              className="text-xs"
             >
-              Use Default Credentials (admin/admin123)
+              {isLoading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                  Signing In...
+                </>
+              ) : (
+                <>
+                  <LogIn className="h-4 w-4 mr-2" />
+                  Login
+                </>
+              )}
             </Button>
-          </div>
-        </form>
-
-        {/* Default Credentials Info */}
-        <div className="mt-6 p-3 bg-muted rounded-lg">
-          <h4 className="text-sm font-medium mb-2">Default Credentials:</h4>
-          <div className="text-xs text-muted-foreground space-y-1">
-            <div><strong>Username:</strong> admin</div>
-            <div><strong>Password:</strong> admin123</div>
-          </div>
-        </div>
-
-        {/* Reset Setup Button (for testing) */}
-        <div className="mt-4 text-center">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={handleResetSetup}
-            className="text-xs text-muted-foreground hover:text-foreground"
-          >
-            Reset Database Setup
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+          </form>
+        </CardContent>
+      </Card>
     </LoginWrapper>
   );
 };

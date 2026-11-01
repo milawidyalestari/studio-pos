@@ -98,7 +98,7 @@ const PaymentSection: React.FC<PaymentSectionProps> = ({
                 />
                 {cashReceived && (
                   <p className="text-sm text-gray-600 mt-1">
-                    Change: ${calculateChange().toFixed(2)}
+                    Change: Rp {Math.round(calculateChange()).toLocaleString('id-ID')}
                   </p>
                 )}
               </div>

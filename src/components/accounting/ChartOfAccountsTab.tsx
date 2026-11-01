@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Plus, Search, Edit, Trash2, Eye } from 'lucide-react';
 import { useChartOfAccounts } from '@/hooks/useAccounting';
@@ -18,6 +19,8 @@ const ChartOfAccountsTab = () => {
   const [editingAccount, setEditingAccount] = useState<ChartOfAccount | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState<string>('all');
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [accountToDelete, setAccountToDelete] = useState<ChartOfAccount | null>(null);
 
   const [formData, setFormData] = useState({
     account_code: '',
@@ -82,9 +85,16 @@ const ChartOfAccountsTab = () => {
     setShowAddModal(true);
   };
 
-  const handleDelete = async (account: ChartOfAccount) => {
-    if (window.confirm(`Apakah Anda yakin ingin menghapus akun ${account.account_name}?`)) {
-      await deleteChartOfAccount(account.id);
+  const handleDelete = (account: ChartOfAccount) => {
+    setAccountToDelete(account);
+    setDeleteConfirmOpen(true);
+  };
+
+  const confirmDelete = async () => {
+    if (accountToDelete) {
+      await deleteChartOfAccount(accountToDelete.id);
+      setDeleteConfirmOpen(false);
+      setAccountToDelete(null);
     }
   };
 
@@ -311,6 +321,34 @@ const ChartOfAccountsTab = () => {
           </Table>
         </CardContent>
       </Card>
+
+      {/* Delete Confirmation Dialog */}
+      <AlertDialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Konfirmasi Hapus Akun</AlertDialogTitle>
+            <AlertDialogDescription>
+              Apakah Anda yakin ingin menghapus akun <strong>{accountToDelete?.account_name}</strong> ({accountToDelete?.account_code})?
+              <br /><br />
+              Tindakan ini tidak dapat dibatalkan dan akan menghapus semua data terkait akun ini.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => {
+              setDeleteConfirmOpen(false);
+              setAccountToDelete(null);
+            }}>
+              Batal
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmDelete}
+              className="bg-red-600 hover:bg-red-700"
+            >
+              Hapus
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };

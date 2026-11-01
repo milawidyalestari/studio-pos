@@ -5,6 +5,8 @@
     "output": "build-output"
   },
   "icon": "electron/assets/icon.png",
+  "npmRebuild": false,
+  "buildDependenciesFromSource": false,
   "files": [
     "dist/**/*",
     "electron/**/*",
@@ -18,9 +20,24 @@
     }
   ],
   "win": {
-    "icon": "electron/assets/icon.ico",
+    "icon": "electron/assets/icon.png",
     "requestedExecutionLevel": "asInvoker",
-    "artifactName": "${productName}-${version}-${arch}.${ext}"
+    "artifactName": "${productName}-${version}-${arch}.${ext}",
+    "target": [
+      {
+        "target": "nsis",
+        "arch": [
+          "x64"
+        ]
+      },
+      {
+        "target": "portable",
+        "arch": [
+          "x64"
+        ]
+      }
+    ],
+    "legalTrademarks": "Studio POS"
   },
   "mac": {
     "icon": "electron/assets/icon.icns"
@@ -29,7 +46,17 @@
     "icon": "electron/assets/icon.png"
   },
   "nsis": {
-    "installerIcon": "electron/assets/icon.ico",
-    "uninstallerIcon": "electron/assets/icon.ico"
+    "artifactName": "${productName}-${version}-${arch}.${ext}",
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": false,
+    "runAfterFinish": true,
+    "deleteAppDataOnUninstall": false,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "Studio POS"
+  },
+  "portable": {
+    "artifactName": "${productName}-${version}-${arch}-portable.${ext}"
   }
 }

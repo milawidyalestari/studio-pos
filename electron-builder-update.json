@@ -1,0 +1,66 @@
+{
+    "appId": "com.studio-pos.app",
+    "productName": "Studio POS",
+    "directories": {
+        "output": "build-output/updates"
+    },
+    "icon": "electron/assets/icon.png",
+    "npmRebuild": false,
+    "buildDependenciesFromSource": false,
+    "files": [
+        "dist/**/*",
+        "electron/**/*",
+        "node_modules/**/*",
+        "package.json",
+        "main.js"
+    ],
+    "extraResources": [
+        {
+            "from": "database",
+            "to": "database"
+        }
+    ],
+    "publish": {
+        "provider": "generic",
+        "url": "https://your-update-server.com/updates"
+    },
+    "win": {
+        "icon": "electron/assets/icon.png",
+        "requestedExecutionLevel": "asInvoker",
+        "artifactName": "${productName}-Update-${version}-${arch}.${ext}",
+        "target": [
+            {
+                "target": "nsis",
+                "arch": [
+                    "x64"
+                ]
+            }
+        ],
+        "legalTrademarks": "Studio POS",
+        "publisherName": "Studio POS Team"
+    },
+    "mac": {
+        "icon": "electron/assets/icon.icns"
+    },
+    "linux": {
+        "icon": "electron/assets/icon.png"
+    },
+    "nsis": {
+        "artifactName": "${productName}-Update-${version}-${arch}.${ext}",
+        "oneClick": false,
+        "perMachine": false,
+        "allowToChangeInstallationDirectory": false,
+        "allowElevation": true,
+        "runAfterFinish": true,
+        "deleteAppDataOnUninstall": false,
+        "createDesktopShortcut": false,
+        "createStartMenuShortcut": false,
+        "shortcutName": "Studio POS",
+        "include": "scripts/installer/update-installer.nsh",
+        "installerHeader": "electron/assets/installer-header.bmp",
+        "installerSidebar": "electron/assets/installer-sidebar.bmp",
+        "uninstallerIcon": "electron/assets/icon.ico",
+        "installerIcon": "electron/assets/icon.ico",
+        "differentialPackage": true
+    }
+}

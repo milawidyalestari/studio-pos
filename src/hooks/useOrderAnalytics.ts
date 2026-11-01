@@ -49,7 +49,7 @@ export const useOrderAnalytics = () => {
   const analytics = useMemo((): OrderAnalytics => {
     console.log('OrderAnalytics - Orders data:', orders);
     console.log('OrderAnalytics - Orders length:', orders?.length);
-    
+
     if (!orders || orders.length === 0) {
       console.log('OrderAnalytics - No orders data, returning empty analytics');
       return {
@@ -131,18 +131,18 @@ export const useOrderAnalytics = () => {
     }));
 
     // Count orders by completion status
-    const completedOrders = orders.filter(order => 
+    const completedOrders = orders.filter(order =>
       order.order_statuses?.name?.toLowerCase().includes('selesai') ||
       order.order_statuses?.name?.toLowerCase().includes('completed')
     ).length;
 
-    const pendingOrders = orders.filter(order => 
+    const pendingOrders = orders.filter(order =>
       !order.order_statuses?.name?.toLowerCase().includes('selesai') &&
       !order.order_statuses?.name?.toLowerCase().includes('completed') &&
       !order.order_statuses?.name?.toLowerCase().includes('cancel')
     ).length;
 
-    const cancelledOrders = orders.filter(order => 
+    const cancelledOrders = orders.filter(order =>
       order.order_statuses?.name?.toLowerCase().includes('cancel')
     ).length;
 
@@ -151,14 +151,14 @@ export const useOrderAnalytics = () => {
       const date = new Date(today);
       date.setDate(today.getDate() - (6 - i)); // Start from 6 days ago, go to today
       const dateStr = date.toISOString().split('T')[0];
-      
+
       const dayOrders = orders.filter(order => {
         const orderDate = new Date(order.created_at || order.tanggal || '').toISOString().split('T')[0];
         return orderDate === dateStr;
       });
 
       const revenue = dayOrders.reduce((sum, order) => sum + (order.total_amount || 0), 0);
-      
+
       console.log(`Daily data for ${dateStr}:`, {
         orders: dayOrders.length,
         revenue,
@@ -171,7 +171,7 @@ export const useOrderAnalytics = () => {
         revenue,
       };
     });
-    
+
     console.log('Daily revenue data:', dailyRevenueData);
 
     // Daily product data for the last 7 days
@@ -179,7 +179,7 @@ export const useOrderAnalytics = () => {
       const date = new Date(today);
       date.setDate(today.getDate() - (6 - i)); // Start from 6 days ago, go to today
       const dateStr = date.toISOString().split('T')[0];
-      
+
       const dayOrders = orders.filter(order => {
         const orderDate = new Date(order.created_at || order.tanggal || '').toISOString().split('T')[0];
         return orderDate === dateStr;
@@ -187,14 +187,14 @@ export const useOrderAnalytics = () => {
 
       // Group products by name for this day
       const productMap = new Map<string, { quantity: number; revenue: number }>();
-      
+
       dayOrders.forEach(order => {
         if (order.order_items && Array.isArray(order.order_items)) {
           order.order_items.forEach((item: any) => {
             const productName = item.item_name || 'Unknown Product';
             const quantity = item.quantity || 0;
             const subTotal = item.sub_total || 0;
-            
+
             const existing = productMap.get(productName) || { quantity: 0, revenue: 0 };
             existing.quantity += quantity;
             existing.revenue += subTotal;
@@ -216,7 +216,7 @@ export const useOrderAnalytics = () => {
         products,
       };
     });
-    
+
     console.log('Daily product data:', dailyProductData);
 
     // Recent orders (last 10)

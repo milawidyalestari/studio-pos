@@ -1,0 +1,30 @@
+                 List of tables
+ Schema |        Name         | Type  |  Owner   
+--------+---------------------+-------+----------
+ public | cash_accounts       | table | postgres
+ public | cashier_transaction | table | postgres
+ public | categories          | table | postgres
+ public | chart_of_accounts   | table | postgres
+ public | customers           | table | postgres
+ public | employees           | table | postgres
+ public | groups              | table | postgres
+ public | inventory_movements | table | postgres
+ public | journal_entries     | table | postgres
+ public | journal_entry_lines | table | postgres
+ public | materials           | table | postgres
+ public | notifications       | table | postgres
+ public | order_items         | table | postgres
+ public | order_statuses      | table | postgres
+ public | orders              | table | postgres
+ public | payment_types       | table | postgres
+ public | positions           | table | postgres
+ public | product_materials   | table | postgres
+ public | products            | table | postgres
+ public | role_permissions    | table | postgres
+ public | roles               | table | postgres
+ public | suppliers           | table | postgres
+ public | transaction_master  | table | postgres
+ public | transactions        | table | postgres
+ public | units               | table | postgres
+(25 rows)
+

@@ -61,6 +61,18 @@ export const useDatabaseInit = () => {
       if (config) {
         console.log('🔧 Initializing database with config:', config);
         await databaseManager.initialize(config);
+        
+        // Run migrations after initialization
+        try {
+          const { migrationService } = await import('@/services/migrationService');
+          const { databaseService } = await import('@/services/databaseService');
+          await databaseService.initialize();
+          const migrationResult = await migrationService.runMigrations(databaseService);
+          console.log('🔄 Auto-migration result:', migrationResult);
+        } catch (migError) {
+          console.warn('⚠️ Auto-migration failed, continuing app load:', migError);
+        }
+
         setIsInitialized(true);
         console.log('✅ Database initialized successfully');
       } else {
@@ -93,6 +105,26 @@ export const useDatabaseInit = () => {
             type: 'local'
           });
         }
+
+        // Run migrations after fallback initialization
+        try {
+          const { migrationService } = await import('@/services/migrationService');
+          const { databaseService } = await import('@/services/databaseService');
+          await databaseService.initialize();
+          const migrationResult = await migrationService.runMigrations(databaseService);
+          console.log('🔄 Fallback auto-migration result:', migrationResult);
+
+          // Rename Export to Menunggu Pembayaran
+          try {
+            const { executeRenameExportStatusMigration } = await import('@/services/migrations/008_rename_export_status');
+            await executeRenameExportStatusMigration();
+          } catch (e) {
+            console.warn('⚠️ Could not run status rename migration:', e);
+          }
+        } catch (migError) {
+          console.warn('⚠️ Fallback auto-migration failed:', migError);
+        }
+
         setIsInitialized(true);
       }
     } catch (err) {
