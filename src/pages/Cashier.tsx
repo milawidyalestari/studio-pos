@@ -201,6 +201,16 @@ const Cashier = () => {
     hargaJual: product.harga_jual
   }));
 
+  // Category name stored on each transaction item, so reports don't depend on master data lookups.
+  // Items added via the "Kategori" mode use the category's own code/name.
+  const resolveCartItemCategory = (item: CartItem): string | undefined => {
+    const product = products.find(p => p.kode === item.kode);
+    if (product) {
+      return categories.find((c: any) => c.id === product.category_id)?.category_name || undefined;
+    }
+    return categories.find((c: any) => c.code === item.kode)?.category_name || undefined;
+  };
+
   // Format currency to IDR dengan pemisah ribuan (titik)
   const formatCurrency = (amount: number) => {
     return `Rp ${Math.round(amount).toLocaleString('id-ID', {
@@ -642,6 +652,7 @@ const Cashier = () => {
         products: cart.map(item => ({
           id: item.kode,
           name: item.nama,
+          category: resolveCartItemCategory(item),
           quantity: Math.round(item.qty),
           price: Math.round(item.hargaJual),
           subtotal: Math.round(item.manualTotal ?? (item.hargaJual * item.qty))

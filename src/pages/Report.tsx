@@ -2771,7 +2771,7 @@ const Report = () => {
       }
 
       let allProducts: { id: string; kode: string; nama: string; category_id?: string }[] = [];
-      let allCategories: { id: string; category_name: string }[] = [];
+      let allCategories: { id: string; code?: string; category_name: string }[] = [];
       try {
         allProducts = await databaseService.query('products');
         allCategories = await databaseService.query('categories');
@@ -2781,6 +2781,13 @@ const Report = () => {
 
       const categoryLookup = new Map<string, string>();
       allCategories.forEach(c => categoryLookup.set(c.id, c.category_name));
+
+      // Items added via the cashier "Kategori" mode store category code/name instead of a product
+      const directCategoryMap = new Map<string, string>();
+      allCategories.forEach(c => {
+        directCategoryMap.set(c.category_name, c.category_name);
+        if (c.code) directCategoryMap.set(c.code, c.category_name);
+      });
 
       const productCategoryMap = new Map<string, string>();
       allProducts.forEach(p => {
@@ -2807,7 +2814,8 @@ const Report = () => {
             proratedRevenue = txTotal / tx.products.length;
           }
 
-          const categoryName = productCategoryMap.get(p.name) || productCategoryMap.get(p.id) || "Tanpa Kategori";
+          const categoryName = p.category || productCategoryMap.get(p.name) || productCategoryMap.get(p.id)
+            || directCategoryMap.get(p.name) || directCategoryMap.get(p.id) || "Tanpa Kategori";
           const existing = categoryMap.get(categoryName) || { qty: 0, revenue: 0 };
           categoryMap.set(categoryName, {
             qty: existing.qty + (p.quantity || 0),

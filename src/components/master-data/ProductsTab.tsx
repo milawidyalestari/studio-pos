@@ -105,7 +105,28 @@ export const ProductsTab = forwardRef<ProductsTabRef, ProductsTabProps>(({
 
   const handleImportData = async () => {
     try {
-      for (const row of importedData) {
+      // Kategori wajib: terima category_id, atau nama/kode kategori di kolom "kategori"
+      const resolveCategoryId = (row: any): string | undefined => {
+        if (row.category_id && sampleCategories.some(c => c.id === row.category_id)) return row.category_id;
+        const ref = String(row.kategori ?? row.category_name ?? '').trim().toLowerCase();
+        if (!ref) return undefined;
+        return sampleCategories.find(c =>
+          c.category_name?.toLowerCase() === ref || c.code?.toLowerCase() === ref
+        )?.id;
+      };
+      const rows = importedData.map(row => {
+        const { kategori, category_name, ...rest } = row;
+        return { ...rest, category_id: resolveCategoryId(row) };
+      });
+      const invalidRows = rows
+        .map((row, i) => (!row.category_id ? i + 2 : null))
+        .filter((n): n is number => n !== null);
+      if (invalidRows.length > 0) {
+        setImportError(`Kategori wajib diisi dan harus sesuai master kategori. Periksa baris: ${invalidRows.join(', ')}`);
+        return;
+      }
+
+      for (const row of rows) {
         // Only add new data, do not update existing
         await createProductMutation.mutateAsync(row);
       }

@@ -274,6 +274,9 @@ export const ProductForm: React.FC<ProductFormProps & {
       if (!formData.satuan.trim()) {
         newErrors.satuan = 'Satuan wajib diisi';
       }
+      if (!formData.category_id || formData.category_id === 'no-category') {
+        newErrors.category_id = 'Kategori wajib diisi';
+      }
       if (formData.harga_beli < 0) {
         newErrors.harga_beli = 'Harga beli tidak boleh negatif';
       }
@@ -563,7 +566,7 @@ export const ProductForm: React.FC<ProductFormProps & {
 
             <div className="space-y-2">
               <Label htmlFor="category_id" className="text-sm font-medium">
-                Kategori
+                Kategori <span className="text-red-500">*</span>
                 {categoriesLoading && <span className="text-blue-500 text-xs ml-2">(Memuat...)</span>}
                 {categoriesError && <span className="text-red-500 text-xs ml-2">(Gagal memuat kategori)</span>}
               </Label>
@@ -575,7 +578,7 @@ export const ProductForm: React.FC<ProductFormProps & {
                 }}
                 disabled={categoriesLoading}
               >
-                <SelectTrigger className={`${categoriesError ? 'border-red-500' : ''} h-8`}>
+                <SelectTrigger className={`${categoriesError || errors.category_id ? 'border-red-500' : ''} h-8`}>
                   <SelectValue placeholder={
                     categoriesLoading ? "Memuat kategori..." :
                       categoriesError ? "Gagal memuat kategori" :
@@ -583,7 +586,6 @@ export const ProductForm: React.FC<ProductFormProps & {
                   } />
                 </SelectTrigger>
                 <SelectContent className="bg-white z-50 max-h-60 overflow-y-auto">
-                  <SelectItem value="no-category">No Category</SelectItem>
                   {categories && categories.length > 0 ? (
                     categories.map((category) => {
                       return (
@@ -601,6 +603,10 @@ export const ProductForm: React.FC<ProductFormProps & {
                   )}
                 </SelectContent>
               </Select>
+
+              {errors.category_id && (
+                <p className="text-red-500 text-xs">{errors.category_id}</p>
+              )}
 
               {categoriesError && (
                 <p className="text-red-500 text-xs">
