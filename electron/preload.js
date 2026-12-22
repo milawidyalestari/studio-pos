@@ -89,6 +89,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       expected_ending_cash: expectedCash,
       notes: notes
     }),
-    getHistory: () => ipcRenderer.invoke('shift:getHistory')
+    getHistory: () => ipcRenderer.invoke('shift:getHistory'),
+    getDetail: (shiftId) => ipcRenderer.invoke('shift:getDetail', { shift_id: shiftId })
   }
 });

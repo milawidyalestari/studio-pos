@@ -1348,127 +1348,198 @@ const setupIpcHandlers = () => {
     });
 
     // Shift Management Handlers
+    async function attachShiftBreakdown(shift, windowEnd) {
+        // Get all payment types from DB first to ensure we know all possible methods
+        const ptRes = await dbPool.query('SELECT id, payment_method FROM payment_types');
+        const paymentTypes = ptRes.rows;
+
+        // Group cashier transactions by payment method
+        const cashierTxRes = await dbPool.query(`
+          SELECT payment_method, SUM(sub_total) as amount
+          FROM cashier_transaction
+          WHERE shift_id = $1
+          GROUP BY payment_method
+        `, [shift.id]);
+
+        // Group orders by payment method for DP
+        const orderDpTxRes = await dbPool.query(`
+          SELECT
+            COALESCE(pt.payment_method, 'Tunai') as payment_method,
+            SUM(COALESCE(down_payment, 0)) as amount
+          FROM orders o
+          LEFT JOIN payment_types pt ON CAST(pt.id AS VARCHAR) = CAST(o.dp_payment_type AS VARCHAR)
+          WHERE o.dp_shift_id = $1
+          GROUP BY COALESCE(pt.payment_method, 'Tunai')
+        `, [shift.id]);
+
+        // Group orders by payment method for Pelunasan
+        const orderPelunasanTxRes = await dbPool.query(`
+          SELECT
+            COALESCE(pt.payment_method, 'Tunai') as payment_method,
+            SUM(COALESCE(pelunasan, 0)) as amount
+          FROM orders o
+          LEFT JOIN payment_types pt ON CAST(pt.id AS VARCHAR) = CAST(o.payment_type AS VARCHAR)
+          WHERE o.pelunasan_shift_id = $1
+          GROUP BY COALESCE(pt.payment_method, 'Tunai')
+        `, [shift.id]);
+
+        // Combine the results into a dynamic breakdown map
+        const breakdown = {};
+
+        // Initialize breakdown with all known payment types (so they show up even if 0)
+        paymentTypes.forEach(pt => {
+            if (pt.payment_method) {
+                breakdown[pt.payment_method] = 0;
+            }
+        });
+
+        // Add cashier transactions
+        cashierTxRes.rows.forEach(row => {
+            const method = row.payment_method || 'Unknown';
+            breakdown[method] = (breakdown[method] || 0) + (parseFloat(row.amount) || 0);
+        });
+
+        // Add order DP transactions
+        orderDpTxRes.rows.forEach(row => {
+            const method = row.payment_method || 'Unknown';
+            breakdown[method] = (breakdown[method] || 0) + (parseFloat(row.amount) || 0);
+        });
+
+        // Add order Pelunasan transactions
+        orderPelunasanTxRes.rows.forEach(row => {
+            const method = row.payment_method || 'Unknown';
+            breakdown[method] = (breakdown[method] || 0) + (parseFloat(row.amount) || 0);
+        });
+
+        shift.payment_breakdown = breakdown;
+
+        // Query expenses that occurred during this shift's time window
+        const shiftStart = shift.start_time;
+        const expenseRes = await dbPool.query(`
+          SELECT
+            COALESCE(payment_method, 'Tunai') as payment_method,
+            SUM(amount) as amount
+          FROM expenses
+          WHERE created_at >= $1 AND created_at <= $2
+          GROUP BY COALESCE(payment_method, 'Tunai')
+        `, [shiftStart, windowEnd]);
+
+        const expenseBreakdown = {};
+        expenseRes.rows.forEach(row => {
+            const method = row.payment_method || 'Tunai';
+            expenseBreakdown[method] = (expenseBreakdown[method] || 0) + (parseFloat(row.amount) || 0);
+        });
+
+        shift.expense_breakdown = expenseBreakdown;
+
+        // Calculate expected ending cash by extracting only the "Tunai" / "Cash" amounts
+        let totalCashSales = 0;
+        Object.entries(breakdown).forEach(([method, amount]) => {
+            if (method.toLowerCase().includes('tunai') || method.toLowerCase().includes('cash')) {
+                totalCashSales += amount;
+            }
+        });
+
+        // Subtract cash expenses from expected ending cash
+        let totalCashExpenses = 0;
+        Object.entries(expenseBreakdown).forEach(([method, amount]) => {
+            if (method.toLowerCase().includes('tunai') || method.toLowerCase().includes('cash')) {
+                totalCashExpenses += amount;
+            }
+        });
+
+        shift.current_cash_sales = totalCashSales;
+        return parseFloat(shift.starting_cash) + totalCashSales - totalCashExpenses;
+    }
+
     ipcMain.handle('shift:getActive', async (event, { user_id }) => {
         try {
             if (!dbPool) return { error: 'Database not connected' };
             const res = await dbPool.query(`
-        SELECT * FROM cashier_shifts 
-        WHERE user_id = $1 AND status = 'open' 
+        SELECT * FROM cashier_shifts
+        WHERE user_id = $1 AND status = 'open'
         ORDER BY start_time DESC LIMIT 1
       `, [user_id]);
 
             if (res.rows.length > 0) {
-                // Calculate expected_ending_cash dynamically for safety
                 const shift = res.rows[0];
-
-                // Get all payment types from DB first to ensure we know all possible methods
-                const ptRes = await dbPool.query('SELECT id, payment_method FROM payment_types');
-                const paymentTypes = ptRes.rows;
-
-                // Group cashier transactions by payment method
-                const cashierTxRes = await dbPool.query(`
-          SELECT payment_method, SUM(sub_total) as amount 
-          FROM cashier_transaction 
-          WHERE shift_id = $1 
-          GROUP BY payment_method
-        `, [shift.id]);
-
-                // Group orders by payment method for DP
-                const orderDpTxRes = await dbPool.query(`
-                  SELECT 
-                    COALESCE(pt.payment_method, 'Tunai') as payment_method, 
-                    SUM(COALESCE(down_payment, 0)) as amount 
-                  FROM orders o
-                  LEFT JOIN payment_types pt ON CAST(pt.id AS VARCHAR) = CAST(o.dp_payment_type AS VARCHAR)
-                  WHERE o.dp_shift_id = $1 
-                  GROUP BY COALESCE(pt.payment_method, 'Tunai')
-                `, [shift.id]);
-
-                // Group orders by payment method for Pelunasan
-                const orderPelunasanTxRes = await dbPool.query(`
-                  SELECT 
-                    COALESCE(pt.payment_method, 'Tunai') as payment_method, 
-                    SUM(COALESCE(pelunasan, 0)) as amount 
-                  FROM orders o
-                  LEFT JOIN payment_types pt ON CAST(pt.id AS VARCHAR) = CAST(o.payment_type AS VARCHAR)
-                  WHERE o.pelunasan_shift_id = $1 
-                  GROUP BY COALESCE(pt.payment_method, 'Tunai')
-                `, [shift.id]);
-
-                // Combine the results into a dynamic breakdown map
-                const breakdown = {};
-
-                // Initialize breakdown with all known payment types (so they show up even if 0)
-                paymentTypes.forEach(pt => {
-                    if (pt.payment_method) {
-                        breakdown[pt.payment_method] = 0;
-                    }
-                });
-
-                // Add cashier transactions
-                cashierTxRes.rows.forEach(row => {
-                    const method = row.payment_method || 'Unknown';
-                    breakdown[method] = (breakdown[method] || 0) + (parseFloat(row.amount) || 0);
-                });
-
-                // Add order DP transactions
-                orderDpTxRes.rows.forEach(row => {
-                    const method = row.payment_method || 'Unknown';
-                    breakdown[method] = (breakdown[method] || 0) + (parseFloat(row.amount) || 0);
-                });
-
-                // Add order Pelunasan transactions
-                orderPelunasanTxRes.rows.forEach(row => {
-                    const method = row.payment_method || 'Unknown';
-                    breakdown[method] = (breakdown[method] || 0) + (parseFloat(row.amount) || 0);
-                });
-
-                shift.payment_breakdown = breakdown;
-
-                // Query expenses that occurred during this shift's time window (from shift start to now)
-                const shiftStart = shift.start_time;
-                const now = new Date().toISOString();
-                const expenseRes = await dbPool.query(`
-                  SELECT 
-                    COALESCE(payment_method, 'Tunai') as payment_method,
-                    SUM(amount) as amount
-                  FROM expenses
-                  WHERE created_at >= $1 AND created_at <= $2
-                  GROUP BY COALESCE(payment_method, 'Tunai')
-                `, [shiftStart, now]);
-
-                const expenseBreakdown = {};
-                expenseRes.rows.forEach(row => {
-                    const method = row.payment_method || 'Tunai';
-                    expenseBreakdown[method] = (expenseBreakdown[method] || 0) + (parseFloat(row.amount) || 0);
-                });
-
-                shift.expense_breakdown = expenseBreakdown;
-
-                // Calculate expected ending cash by extracting only the "Tunai" / "Cash" amounts
-                let totalCashSales = 0;
-                Object.entries(breakdown).forEach(([method, amount]) => {
-                    if (method.toLowerCase().includes('tunai') || method.toLowerCase().includes('cash')) {
-                        totalCashSales += amount;
-                    }
-                });
-
-                // Subtract cash expenses from expected ending cash
-                let totalCashExpenses = 0;
-                Object.entries(expenseBreakdown).forEach(([method, amount]) => {
-                    if (method.toLowerCase().includes('tunai') || method.toLowerCase().includes('cash')) {
-                        totalCashExpenses += amount;
-                    }
-                });
-
-                shift.current_cash_sales = totalCashSales;
-                shift.expected_ending_cash = parseFloat(shift.starting_cash) + totalCashSales - totalCashExpenses;
-
+                const computedExpected = await attachShiftBreakdown(shift, new Date().toISOString());
+                shift.expected_ending_cash = computedExpected;
                 return { data: shift };
             }
             return { data: null };
         } catch (error) {
             console.error('Error in shift:getActive:', error);
+            return { error: error.message };
+        }
+    });
+
+    ipcMain.handle('shift:getDetail', async (event, { shift_id }) => {
+        try {
+            if (!dbPool) return { error: 'Database not connected' };
+            let res;
+            try {
+                res = await dbPool.query(`
+                    SELECT s.*, u.username, u.username as full_name
+                    FROM cashier_shifts s
+                    LEFT JOIN employees u ON s.user_id = u.id
+                    WHERE s.id = $1
+                    LIMIT 1
+                `, [shift_id]);
+            } catch (employeesError) {
+                console.warn('Failed to query shift detail joining with employees, falling back to users table:', employeesError.message);
+                res = await dbPool.query(`
+                    SELECT s.*, u.username, u.username as full_name
+                    FROM cashier_shifts s
+                    LEFT JOIN users u ON s.user_id = u.id
+                    WHERE s.id = $1
+                    LIMIT 1
+                `, [shift_id]);
+            }
+
+            if (res.rows.length === 0) {
+                return { error: 'Shift tidak ditemukan.' };
+            }
+
+            const shift = res.rows[0];
+            shift.user_name = shift.full_name || shift.username || '-';
+            const windowEnd = shift.end_time ? new Date(shift.end_time).toISOString() : new Date().toISOString();
+            const computedExpected = await attachShiftBreakdown(shift, windowEnd);
+
+            shift.starting_cash = parseFloat(shift.starting_cash) || 0;
+            shift.actual_ending_cash = shift.actual_ending_cash !== null && shift.actual_ending_cash !== undefined
+                ? parseFloat(shift.actual_ending_cash)
+                : null;
+
+            // Keep stored expected_ending_cash for closed shifts so it matches the value saved at close time
+            if (shift.status === 'closed' && shift.expected_ending_cash !== null && shift.expected_ending_cash !== undefined) {
+                shift.expected_ending_cash = parseFloat(shift.expected_ending_cash);
+            } else {
+                shift.expected_ending_cash = computedExpected;
+            }
+            shift.computed_expected_ending_cash = computedExpected;
+
+            // Fetch all cashier transactions belonging strictly to this shift (no row cap)
+            const txRes = await dbPool.query(`
+                SELECT * FROM cashier_transaction
+                WHERE shift_id = $1
+                ORDER BY created_at ASC
+            `, [shift.id]);
+
+            const transactions = txRes.rows.map(tx => {
+                if (tx && typeof tx.products === 'string') {
+                    try {
+                        tx.products = JSON.parse(tx.products);
+                    } catch (e) {
+                        tx.products = [];
+                    }
+                }
+                return tx;
+            });
+
+            return { data: { shift, transactions } };
+        } catch (error) {
+            console.error('Error in shift:getDetail:', error);
             return { error: error.message };
         }
     });

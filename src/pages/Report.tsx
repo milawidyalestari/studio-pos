@@ -2798,27 +2798,45 @@ const Report = () => {
 
       const categoryMap = new Map<string, { qty: number; revenue: number }>();
 
+      const txByCode = new Map<string, any>();
+      allTx.data.forEach((tx: any) => txByCode.set(tx.transaction_code, tx));
+
       filteredTx.forEach((tx: any) => {
         const txTotal = Number(tx.sub_total) || 0;
+
+        // Pelunasan DP kasir disimpan tanpa produk; bagi uangnya ke produk transaksi DP-nya (qty tidak dihitung lagi)
+        const dpTx = tx.payment_stage === 'pelunasan' && !(tx.products || []).length && tx.ref_transaction_code
+          ? txByCode.get(tx.ref_transaction_code)
+          : undefined;
+        const txProducts: any[] = dpTx ? (dpTx.products || []) : (tx.products || []);
+
+        if (txProducts.length === 0) {
+          if (txTotal > 0) {
+            const existing = categoryMap.get("Pelunasan DP Kasir") || { qty: 0, revenue: 0 };
+            categoryMap.set("Pelunasan DP Kasir", { qty: existing.qty, revenue: existing.revenue + txTotal });
+          }
+          return;
+        }
+
         let rawProductsSum = 0;
-        (tx.products || []).forEach((p: any) => {
+        txProducts.forEach((p: any) => {
           rawProductsSum += Number(p.subtotal) || (Number(p.price) * (Number(p.quantity) || 0));
         });
 
-        (tx.products || []).forEach((p: any) => {
+        txProducts.forEach((p: any) => {
           const rawSubtotal = Number(p.subtotal) || (Number(p.price) * (Number(p.quantity) || 0));
           let proratedRevenue = 0;
           if (rawProductsSum > 0) {
             proratedRevenue = txTotal * (rawSubtotal / rawProductsSum);
-          } else if (tx.products?.length > 0) {
-            proratedRevenue = txTotal / tx.products.length;
+          } else {
+            proratedRevenue = txTotal / txProducts.length;
           }
 
           const categoryName = p.category || productCategoryMap.get(p.name) || productCategoryMap.get(p.id)
             || directCategoryMap.get(p.name) || directCategoryMap.get(p.id) || "Tanpa Kategori";
           const existing = categoryMap.get(categoryName) || { qty: 0, revenue: 0 };
           categoryMap.set(categoryName, {
-            qty: existing.qty + (p.quantity || 0),
+            qty: existing.qty + (dpTx ? 0 : (p.quantity || 0)),
             revenue: existing.revenue + proratedRevenue,
           });
         });

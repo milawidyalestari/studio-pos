@@ -44,6 +44,7 @@ declare global {
         open: (userId: string, startingCash: number) => Promise<{ data?: any; error?: string }>;
         close: (shiftId: string, actualCash: number, expectedCash: number, notes: string) => Promise<{ data?: any; error?: string }>;
         getHistory: () => Promise<{ data?: any[]; error?: string }>;
+        getDetail: (shiftId: string) => Promise<{ data?: { shift: any; transactions: any[] }; error?: string }>;
       };
     };
   }

@@ -1,7 +1,7 @@
 
 export const APP_CONFIG = {
   APP_NAME: 'Azuro',
-  VERSION: '2.0.5',
+  VERSION: '2.0.6',
   COMPANY_NAME: 'Cana',
 } as const;
 

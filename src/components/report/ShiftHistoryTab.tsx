@@ -3,11 +3,38 @@ import { useShiftHistory } from '@/hooks/useShiftHistory';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Search, Loader2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Search, Loader2, Printer } from 'lucide-react';
+import { printShiftReport } from '@/utils/shiftReportPrint';
 
 export const ShiftHistoryTab = () => {
     const { data: shifts = [], isLoading, error } = useShiftHistory();
     const [searchTerm, setSearchTerm] = useState('');
+    const [printingShiftId, setPrintingShiftId] = useState<string | null>(null);
+
+    const handleReprintReport = async (shiftId: string) => {
+        setPrintingShiftId(shiftId);
+        try {
+            if (!window.electronAPI?.shift?.getDetail) {
+                throw new Error('API detail shift tidak tersedia');
+            }
+            const detailRes = await window.electronAPI.shift.getDetail(shiftId);
+            if (detailRes.error || !detailRes.data) {
+                throw new Error(detailRes.error || 'Gagal memuat detail shift');
+            }
+
+            await printShiftReport({
+                shift: detailRes.data.shift,
+                transactions: detailRes.data.transactions,
+                isReprint: true,
+            });
+        } catch (err) {
+            console.error('Reprint shift report error:', err);
+            alert(err instanceof Error ? `Gagal mencetak ulang laporan shift: ${err.message}` : 'Gagal mencetak ulang laporan shift. Silakan coba lagi.');
+        } finally {
+            setPrintingShiftId(null);
+        }
+    };
 
     if (isLoading) {
         return (
@@ -114,6 +141,26 @@ export const ShiftHistoryTab = () => {
                                                     <p className="text-sm text-gray-700 bg-yellow-50 p-2 rounded italic text-gray-600">
                                                         "{shift.notes}"
                                                     </p>
+                                                </div>
+                                            )}
+
+                                            {isClosed && (
+                                                <div className="col-span-2 md:col-span-4 pt-2 border-t border-gray-100 flex justify-end">
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={() => handleReprintReport(shift.id)}
+                                                        disabled={printingShiftId !== null}
+                                                        className="flex items-center gap-1.5 border-blue-200 text-blue-700 hover:bg-blue-50"
+                                                    >
+                                                        {printingShiftId === shift.id ? (
+                                                            <Loader2 className="w-4 h-4 animate-spin" />
+                                                        ) : (
+                                                            <Printer className="w-4 h-4" />
+                                                        )}
+                                                        {printingShiftId === shift.id ? 'Mencetak...' : 'Print Laporan'}
+                                                    </Button>
                                                 </div>
                                             )}
                                         </div>
