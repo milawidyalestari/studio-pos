@@ -1,33 +1,25 @@
 import React, { useState, useEffect } from 'react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
-import { TransparentWrapper } from './TransparentWrapper';
-import { TransparentCard, TransparentCardContent, TransparentCardDescription, TransparentCardHeader, TransparentCardTitle } from './TransparentCard';
-import { databaseService } from '@/services/databaseService';
-import { 
-  Database, 
-  Download, 
-  CheckCircle, 
-  XCircle, 
-  AlertCircle, 
+import { AuthShell, AuthCard, BrandLogo, authDragRegion } from './auth/AuthShell';
+import { APP_CONFIG } from '@/utils/constants';
+import {
+  Database,
+  Download,
+  Check,
+  CheckCircle,
+  XCircle,
+  AlertCircle,
   Loader2,
   ExternalLink,
   Server,
   HardDrive,
-  Cloud,
   ArrowRight,
   ArrowLeft,
   Settings,
   User,
-  Key,
-  Shield,
-  FileText,
-  BarChart3
+  Key
 } from 'lucide-react';
 
 interface DatabaseSetupWizardProps {
@@ -81,14 +73,14 @@ export const DatabaseSetupWizard: React.FC<DatabaseSetupWizardProps> = ({
   };
 
   const steps: { key: SetupStep; title: string; description: string }[] = [
-    { key: 'welcome', title: 'Selamat Datang di Studio POS', description: 'Mari kita setup database Anda' },
+    { key: 'welcome', title: 'Selamat Datang di Cetakasir', description: 'Mari kita setup database Anda' },
     { key: 'detecting', title: 'Mendeteksi Lingkungan', description: 'Memeriksa sistem Anda...' },
     { key: 'database-type', title: 'Pilih Database', description: 'Pilih database yang Anda inginkan' },
     { key: 'database-config', title: 'Konfigurasi Database', description: 'Konfigurasi koneksi database Anda' },
     { key: 'configuring', title: 'Mengonfigurasi Database', description: 'Menyiapkan skema database...' },
     { key: 'creating-user', title: 'Membuat Admin User', description: 'Menyiapkan akun administrator...' },
     { key: 'finalizing', title: 'Menyelesaikan Setup', description: 'Menyelesaikan konfigurasi...' },
-    { key: 'complete', title: 'Setup Selesai', description: 'Siap untuk menggunakan Studio POS' }
+    { key: 'complete', title: 'Setup Selesai', description: 'Siap untuk menggunakan Cetakasir' }
   ];
 
   const currentStepIndex = steps.findIndex(step => step.key === currentStep);
@@ -402,290 +394,374 @@ export const DatabaseSetupWizard: React.FC<DatabaseSetupWizardProps> = ({
     }
   };
 
-  const renderWelcome = () => (
-    <Card className="w-full max-w-2xl mx-auto">
-      <CardHeader className="text-center">
-        <div className="mx-auto mb-4 w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center">
-          <Database className="h-8 w-8 text-blue-600" />
-        </div>
-        <CardTitle className="text-2xl text-gray-900">Selamat Datang di Studio POS</CardTitle>
-        <CardDescription className="text-lg text-gray-600">
-          Mari kita setup database Anda untuk memulai sistem point of sale.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        <Alert className="bg-blue-50 border-blue-200">
-          <AlertCircle className="h-4 w-4 text-blue-600" />
-          <AlertDescription className="text-blue-800">
-            <strong>Setup Pertama Kali:</strong> Wizard ini akan membantu Anda mengonfigurasi database dan membuat akun admin.
-          </AlertDescription>
-        </Alert>
+  // ---------------------------------------------------------------------------
+  // Tampilan (UI saja) — logic setup di atas tidak diubah
+  // ---------------------------------------------------------------------------
 
-        <div className="space-y-4">
-          <h3 className="font-semibold text-lg text-gray-900">Yang akan kita setup:</h3>
-          <div className="grid gap-3">
-            <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg border border-gray-200">
-              <Database className="h-5 w-5 text-blue-600" />
-              <div>
-                <div className="font-medium text-gray-900">Skema Database</div>
-                <div className="text-sm text-gray-600">Tabel untuk pesanan, pelanggan, inventori</div>
+  const phases = ['Mulai', 'Database', 'Instalasi', 'Selesai'];
+  const phaseOfStep: Record<SetupStep, number> = {
+    'welcome': 0,
+    'detecting': 0,
+    'database-type': 1,
+    'database-config': 1,
+    'configuring': 2,
+    'creating-user': 2,
+    'finalizing': 2,
+    'complete': 3
+  };
+  const currentPhase = phaseOfStep[currentStep];
+
+  const primaryBtn = 'h-11 rounded-xl text-sm font-bold shadow-[0_10px_22px_rgba(0,80,200,0.3)]';
+  const outlineBtn = 'h-11 rounded-xl border-slate-200 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50';
+  const ghostBtn = 'h-11 rounded-xl text-sm font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-700';
+  const inputCls = 'h-11 rounded-xl border-slate-200 bg-white text-sm';
+  const labelCls = 'mb-1.5 block text-[13px] font-semibold text-slate-700';
+
+  const renderShell = (content: React.ReactNode, wide = false) => (
+    <AuthShell transparent>
+      <AuthCard className={`${wide ? 'max-w-[860px]' : 'max-w-[640px]'} px-8 pb-7 pt-7`}>
+        {/* Kepala kartu: brand + langkah */}
+        <div className="mb-6 flex items-center justify-between gap-6 border-b border-slate-100 pb-5" style={authDragRegion}>
+          <div className="flex items-center gap-3">
+            <BrandLogo size={40} />
+            <div>
+              <div className="text-base font-extrabold leading-none tracking-tight text-slate-900">
+                {APP_CONFIG.APP_NAME}
               </div>
-            </div>
-            <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg border border-gray-200">
-              <User className="h-5 w-5 text-green-600" />
-              <div>
-                <div className="font-medium text-gray-900">Akun Admin</div>
-                <div className="text-sm text-gray-600">User default dengan akses penuh</div>
-              </div>
-            </div>
-            <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg border border-gray-200">
-              <Settings className="h-5 w-5 text-purple-600" />
-              <div>
-                <div className="font-medium text-gray-900">Konfigurasi Dasar</div>
-                <div className="text-sm text-gray-600">Pengaturan dan preferensi default</div>
-              </div>
+              <div className="mt-1 whitespace-nowrap text-xs text-slate-500">Setup pertama kali</div>
             </div>
           </div>
+
+          <ol className="flex shrink-0 items-center gap-2">
+            {phases.map((label, index) => {
+              const done = index < currentPhase || currentStep === 'complete';
+              const active = index === currentPhase && !done;
+              return (
+                <li key={label} className="flex items-center gap-2">
+                  {index > 0 && (
+                    <span className={`h-px w-5 ${index <= currentPhase ? 'bg-[#0050C8]' : 'bg-slate-200'}`} />
+                  )}
+                  <span
+                    className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold ${
+                      done
+                        ? 'bg-[#0050C8] text-white'
+                        : active
+                          ? 'bg-blue-50 text-[#0050C8] ring-2 ring-[#0050C8]'
+                          : 'bg-slate-100 text-slate-400'
+                    }`}
+                  >
+                    {done ? <Check className="h-3.5 w-3.5" /> : index + 1}
+                  </span>
+                  <span
+                    className={`text-xs font-semibold ${
+                      done || active ? 'text-slate-800' : 'text-slate-400'
+                    }`}
+                  >
+                    {label}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
         </div>
 
-        <div className="flex gap-3">
-          <Button onClick={() => setCurrentStep('detecting')} className="flex-1 bg-blue-600 hover:bg-blue-700 text-white">
+        {content}
+      </AuthCard>
+    </AuthShell>
+  );
+
+  const renderHeading = (title: string, description: string) => (
+    <div className="mb-5">
+      <h2 className="text-xl font-bold tracking-tight text-slate-900">{title}</h2>
+      <p className="mt-1 text-sm text-slate-500">{description}</p>
+    </div>
+  );
+
+  const renderError = () =>
+    error ? (
+      <div
+        role="alert"
+        className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-700"
+      >
+        <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
+        <span>{error}</span>
+      </div>
+    ) : null;
+
+  const renderProgressBar = (label: string, right: React.ReactNode) => (
+    <div className="rounded-xl border border-slate-100 bg-slate-50 px-4 py-3.5">
+      <div className="mb-2.5 flex items-center justify-between">
+        <span className="text-[13px] font-semibold text-slate-700">{label}</span>
+        {right}
+      </div>
+      <Progress value={progress} className="h-2 bg-slate-200" />
+    </div>
+  );
+
+  const renderChecklist = (items: { label: string; done: boolean }[]) => (
+    <ul className="space-y-2.5">
+      {items.map((item) => (
+        <li key={item.label} className="flex items-center gap-3">
+          {item.done ? (
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-100">
+              <Check className="h-3 w-3 text-emerald-600" />
+            </span>
+          ) : (
+            <span className="flex h-5 w-5 items-center justify-center">
+              <Loader2 className="h-4 w-4 animate-spin text-[#0050C8]" />
+            </span>
+          )}
+          <span className={`text-sm ${item.done ? 'text-slate-500' : 'text-slate-900'}`}>{item.label}</span>
+        </li>
+      ))}
+    </ul>
+  );
+
+  const renderWelcome = () =>
+    renderShell(
+      <>
+        {renderHeading(
+          `Selamat datang di ${APP_CONFIG.APP_NAME}`,
+          'Siapkan database terlebih dahulu. Setelah itu Anda bisa langsung login dan mulai bertransaksi.'
+        )}
+
+        <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
+          Yang akan disiapkan
+        </div>
+        <div className="grid gap-2">
+          {[
+            { icon: Database, title: 'Skema Database', desc: 'Tabel untuk pesanan, pelanggan, inventori' },
+            { icon: User, title: 'Akun Admin', desc: 'User default dengan akses penuh' },
+            { icon: Settings, title: 'Konfigurasi Dasar', desc: 'Pengaturan dan preferensi default' }
+          ].map(({ icon: Icon, title, desc }) => (
+            <div
+              key={title}
+              className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-2.5"
+            >
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-[#0050C8]">
+                <Icon className="h-[18px] w-[18px]" />
+              </span>
+              <div>
+                <div className="text-sm font-semibold text-slate-900">{title}</div>
+                <div className="text-[13px] text-slate-500">{desc}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-6 flex items-center gap-3">
+          <Button onClick={() => setCurrentStep('detecting')} className={`flex-1 ${primaryBtn}`}>
             Mulai Setup
-            <ArrowRight className="h-4 w-4 ml-2" />
+            <ArrowRight className="ml-2 h-4 w-4" />
           </Button>
-          <Button variant="outline" onClick={handleSkip} className="border-gray-300 text-gray-700 hover:bg-gray-50">
+          <Button variant="ghost" onClick={handleSkip} className={ghostBtn}>
             Lewati Setup (Mode Demo)
           </Button>
         </div>
-      </CardContent>
-    </Card>
+      </>
+    );
+
+  const renderDetecting = () =>
+    renderShell(
+      <>
+        {renderHeading(
+          'Mendeteksi Lingkungan',
+          'Memeriksa sistem Anda dan opsi database yang tersedia...'
+        )}
+
+        <div className="space-y-5">
+          {renderProgressBar(
+            'Pemeriksaan Sistem',
+            progress >= 100 ? (
+              <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+                Selesai
+              </span>
+            ) : (
+              <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-[#0050C8]">
+                Memeriksa...
+              </span>
+            )
+          )}
+
+          {renderChecklist([
+            { label: 'Memeriksa persyaratan sistem', done: progress >= 30 },
+            { label: 'Memindai database yang ada', done: progress >= 60 },
+            { label: 'Memverifikasi izin', done: progress >= 100 },
+            { label: 'Menganalisis opsi konfigurasi', done: false }
+          ])}
+
+          {renderError()}
+        </div>
+      </>
+    );
+
+  const renderFeatureList = (features: string[]) => (
+    <ul className="space-y-1.5">
+      {features.map((feature) => (
+        <li key={feature} className="flex items-center gap-2 text-[13px] text-slate-700">
+          <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+          {feature}
+        </li>
+      ))}
+    </ul>
   );
 
-  const renderDetecting = () => (
-    <Card className="w-full max-w-2xl mx-auto">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-gray-900">
-          <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
-          Mendeteksi Lingkungan
-        </CardTitle>
-        <CardDescription className="text-gray-600">
-          Memeriksa sistem Anda dan opsi database yang tersedia...
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-gray-900">Pemeriksaan Sistem</span>
-            <Badge variant="default" className="bg-green-100 text-green-800 border-green-200">Selesai</Badge>
-          </div>
-          <Progress value={progress} className="h-2" />
-        </div>
+  const renderDatabaseType = () =>
+    renderShell(
+      <>
+        {renderHeading(
+          'Pilih Database Anda',
+          'Pilih jenis database yang paling sesuai dengan kebutuhan Anda'
+        )}
 
-        <div className="space-y-3">
-          <div className="flex items-center gap-3">
-            <CheckCircle className="h-4 w-4 text-green-600" />
-            <span className="text-sm text-gray-900">Memeriksa persyaratan sistem</span>
-          </div>
-          <div className="flex items-center gap-3">
-            <CheckCircle className="h-4 w-4 text-green-600" />
-            <span className="text-sm text-gray-900">Memindai database yang ada</span>
-          </div>
-          <div className="flex items-center gap-3">
-            <CheckCircle className="h-4 w-4 text-green-600" />
-            <span className="text-sm text-gray-900">Memverifikasi izin</span>
-          </div>
-          <div className="flex items-center gap-3">
-            <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
-            <span className="text-sm text-gray-900">Menganalisis opsi konfigurasi</span>
-          </div>
-        </div>
-      </CardContent>
-    </Card>
-  );
-
-  const renderDatabaseType = () => (
-    <Card className="w-full max-w-4xl mx-auto">
-      <CardHeader>
-        <CardTitle className="text-gray-900">Pilih Database Anda</CardTitle>
-        <CardDescription className="text-gray-600">
-          Pilih jenis database yang paling sesuai dengan kebutuhan Anda
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        <div className="grid md:grid-cols-2 gap-6">
-          {/* SQLite Option */}
-          <div className="cursor-pointer hover:shadow-md transition-shadow border-gray-200 rounded-lg border p-6 bg-white" 
-                onClick={() => handleDatabaseSelection('sqlite')}>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-gray-900">
-                <HardDrive className="h-5 w-5 text-green-600" />
-                SQLite (Direkomendasikan)
-                <Badge variant="default" className="ml-auto bg-green-100 text-green-800 border-green-200">Setup Mudah</Badge>
-              </CardTitle>
-              <CardDescription className="text-gray-600">
-                Sempurna untuk bisnis kecil hingga menengah
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <div className="flex items-center gap-2 text-sm">
-                  <CheckCircle className="h-4 w-4 text-green-600" />
-                  <span className="text-gray-900">Tidak perlu instalasi</span>
+        <div className="grid grid-cols-2 gap-4">
+          {/* SQLite */}
+          <div
+            className="group flex cursor-pointer flex-col rounded-2xl border border-slate-200 bg-white p-5 transition hover:border-[#0050C8] hover:shadow-[0_10px_30px_rgba(0,80,200,0.12)]"
+            onClick={() => handleDatabaseSelection('sqlite')}
+          >
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-600">
+                <HardDrive className="h-5 w-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[15px] font-bold text-slate-900">SQLite</span>
+                  <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                    Direkomendasikan
+                  </span>
                 </div>
-                <div className="flex items-center gap-2 text-sm">
-                  <CheckCircle className="h-4 w-4 text-green-600" />
-                  <span className="text-gray-900">Database file tunggal</span>
-                </div>
-                <div className="flex items-center gap-2 text-sm">
-                  <CheckCircle className="h-4 w-4 text-green-600" />
-                  <span className="text-gray-900">Backup dan migrasi mudah</span>
-                </div>
-                <div className="flex items-center gap-2 text-sm">
-                  <CheckCircle className="h-4 w-4 text-green-600" />
-                  <span className="text-gray-900">Sempurna untuk setup pengguna tunggal</span>
-                </div>
+                <p className="mt-0.5 text-[13px] text-slate-500">
+                  Sempurna untuk bisnis kecil hingga menengah
+                </p>
               </div>
-              <Button className="w-full bg-green-600 hover:bg-green-700 text-white" variant="default">
-                <HardDrive className="h-4 w-4 mr-2" />
-                Gunakan SQLite
+            </div>
+
+            <div className="my-4 flex-1">
+              {renderFeatureList([
+                'Tidak perlu instalasi',
+                'Database file tunggal',
+                'Backup dan migrasi mudah',
+                'Sempurna untuk setup pengguna tunggal'
+              ])}
+            </div>
+
+            <Button className={`w-full ${primaryBtn}`}>
+              <HardDrive className="mr-2 h-4 w-4" />
+              Gunakan SQLite
+            </Button>
+          </div>
+
+          {/* PostgreSQL */}
+          <div
+            className="group flex cursor-pointer flex-col rounded-2xl border border-slate-200 bg-white p-5 transition hover:border-[#0050C8] hover:shadow-[0_10px_30px_rgba(0,80,200,0.12)]"
+            onClick={() => handleDatabaseSelection('postgresql')}
+          >
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-[#0050C8]">
+                <Server className="h-5 w-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[15px] font-bold text-slate-900">PostgreSQL</span>
+                  <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-[11px] font-semibold text-[#0050C8]">
+                    Lanjutan
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[13px] text-slate-500">
+                  Untuk bisnis besar dan setup multi-pengguna
+                </p>
+              </div>
+            </div>
+
+            <div className="my-4 flex-1">
+              {renderFeatureList([
+                'Performa tinggi',
+                'Dukungan multi-pengguna',
+                'Fitur lanjutan',
+                'Siap produksi'
+              ])}
+            </div>
+
+            <div className="flex gap-2">
+              <Button variant="outline" className={`flex-1 ${outlineBtn}`}>
+                <Server className="mr-2 h-4 w-4" />
+                Gunakan PostgreSQL
               </Button>
-            </CardContent>
-          </div>
-
-          {/* PostgreSQL Option */}
-          <div className="cursor-pointer hover:shadow-md transition-shadow border-gray-200 rounded-lg border p-6 bg-white"
-                onClick={() => handleDatabaseSelection('postgresql')}>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-gray-900">
-                <Server className="h-5 w-5 text-blue-600" />
-                PostgreSQL (Lanjutan)
-                <Badge variant="secondary" className="ml-auto bg-blue-100 text-blue-800 border-blue-200">Profesional</Badge>
-              </CardTitle>
-              <CardDescription className="text-gray-600">
-                Untuk bisnis besar dan setup multi-pengguna
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <div className="flex items-center gap-2 text-sm">
-                  <CheckCircle className="h-4 w-4 text-green-600" />
-                  <span className="text-gray-900">Performa tinggi</span>
-                </div>
-                <div className="flex items-center gap-2 text-sm">
-                  <CheckCircle className="h-4 w-4 text-green-600" />
-                  <span className="text-gray-900">Dukungan multi-pengguna</span>
-                </div>
-                <div className="flex items-center gap-2 text-sm">
-                  <CheckCircle className="h-4 w-4 text-green-600" />
-                  <span className="text-gray-900">Fitur lanjutan</span>
-                </div>
-                <div className="flex items-center gap-2 text-sm">
-                  <CheckCircle className="h-4 w-4 text-green-600" />
-                  <span className="text-gray-900">Siap produksi</span>
-                </div>
-              </div>
-              <Button 
-                className="w-full border-gray-300 text-gray-700 hover:bg-gray-50" 
-                variant="outline"
+              <Button
+                variant="ghost"
+                className={`px-3 ${ghostBtn}`}
+                title="Download PostgreSQL"
                 onClick={(e) => {
                   e.stopPropagation();
                   handleDownloadPostgreSQL();
                 }}
               >
-                <Download className="h-4 w-4 mr-2" />
-                Download PostgreSQL
-                <ExternalLink className="h-4 w-4 ml-2" />
+                <Download className="mr-1.5 h-4 w-4" />
+                Download
+                <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
               </Button>
-            </CardContent>
+            </div>
           </div>
         </div>
 
-        <div className="flex justify-between">
-          <Button variant="outline" onClick={() => setCurrentStep('welcome')} className="border-gray-300 text-gray-700 hover:bg-gray-50">
-            <ArrowLeft className="h-4 w-4 mr-2" />
+        <div className="mt-6 flex items-center justify-between">
+          <Button variant="outline" onClick={() => setCurrentStep('welcome')} className={outlineBtn}>
+            <ArrowLeft className="mr-2 h-4 w-4" />
             Kembali
           </Button>
-          <Button variant="ghost" onClick={handleSkip} className="text-gray-700 hover:bg-gray-50">
+          <Button variant="ghost" onClick={handleSkip} className={ghostBtn}>
             Lewati Setup (Mode Demo)
           </Button>
         </div>
-      </CardContent>
-    </Card>
-  );
+      </>,
+      true
+    );
 
-  const renderProcessing = (step: SetupStep, title: string, description: string, details: string[]) => (
-    <Card className="w-full max-w-2xl mx-auto">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-gray-900">
-          <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
-          {title}
-        </CardTitle>
-        <CardDescription className="text-gray-600">{description}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-gray-900">Progress</span>
-            <span className="text-sm text-gray-600">{progress}%</span>
-          </div>
-          <Progress value={progress} className="h-2" />
+  const renderProcessing = (step: SetupStep, title: string, description: string, details: string[]) =>
+    renderShell(
+      <>
+        {renderHeading(title, description)}
+
+        <div className="space-y-5">
+          {renderProgressBar(
+            'Progress',
+            <span className="text-[13px] font-semibold tabular-nums text-slate-500">{progress}%</span>
+          )}
+
+          {renderChecklist(
+            details.map((detail, index) => ({
+              label: detail,
+              done: progress > (index + 1) * (100 / details.length)
+            }))
+          )}
+
+          {renderError()}
         </div>
+      </>
+    );
 
-        <div className="space-y-3">
-          {details.map((detail, index) => (
-            <div key={index} className="flex items-center gap-3">
-              {progress > (index + 1) * (100 / details.length) ? (
-                <CheckCircle className="h-4 w-4 text-green-600" />
-              ) : (
-                <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
-              )}
-              <span className="text-sm text-gray-900">{detail}</span>
-            </div>
-          ))}
-        </div>
-
-        {error && (
-          <Alert className="bg-red-50 border-red-200">
-            <XCircle className="h-4 w-4 text-red-600" />
-            <AlertDescription className="text-red-800">{error}</AlertDescription>
-          </Alert>
-        )}
-      </CardContent>
-    </Card>
-  );
-
-  const renderDatabaseConfig = () => (
-    <Card className="w-full max-w-2xl mx-auto">
-      <CardHeader className="text-center">
-        <div className="mx-auto mb-4 w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center">
-          <Settings className="h-8 w-8 text-blue-600" />
-        </div>
-        <CardTitle className="text-2xl text-gray-900">Konfigurasi Database</CardTitle>
-        <CardDescription className="text-lg text-gray-600">
-          Konfigurasi koneksi database PostgreSQL Anda
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        {error && (
-          <Alert className="bg-red-50 border-red-200">
-            <XCircle className="h-4 w-4 text-red-600" />
-            <AlertDescription className="text-red-800">{error}</AlertDescription>
-          </Alert>
-        )}
+  const renderDatabaseConfig = () =>
+    renderShell(
+      <>
+        {renderHeading('Konfigurasi Database', 'Konfigurasi koneksi database PostgreSQL Anda')}
 
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          {renderError()}
+
+          <div className="grid grid-cols-[1fr_140px] gap-4">
             <div>
-              <Label htmlFor="db-host" className="text-gray-900">Host</Label>
+              <label htmlFor="db-host" className={labelCls}>Host</label>
               <Input
                 id="db-host"
                 value={dbConfig.host}
                 onChange={(e) => setDbConfig(prev => ({ ...prev, host: e.target.value }))}
                 placeholder="localhost"
+                className={inputCls}
               />
             </div>
             <div>
-              <Label htmlFor="db-port" className="text-gray-900">Port</Label>
+              <label htmlFor="db-port" className={labelCls}>Port</label>
               <Input
                 id="db-port"
                 type="number"
@@ -699,205 +775,202 @@ export const DatabaseSetupWizard: React.FC<DatabaseSetupWizardProps> = ({
                   }
                 }}
                 placeholder="5432"
+                className={inputCls}
               />
             </div>
           </div>
 
           <div>
-            <Label htmlFor="db-database" className="text-gray-900">Nama Database</Label>
+            <label htmlFor="db-database" className={labelCls}>Nama Database</label>
             <Input
               id="db-database"
               value={dbConfig.database}
               onChange={(e) => setDbConfig(prev => ({ ...prev, database: e.target.value }))}
               placeholder="studio_pos"
+              className={inputCls}
             />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <Label htmlFor="db-username" className="text-gray-900">Nama Pengguna</Label>
+              <label htmlFor="db-username" className={labelCls}>Nama Pengguna</label>
               <Input
                 id="db-username"
                 value={dbConfig.username}
                 onChange={(e) => setDbConfig(prev => ({ ...prev, username: e.target.value }))}
                 placeholder="postgres"
+                className={inputCls}
               />
             </div>
             <div>
-              <Label htmlFor="db-password" className="text-gray-900">Kata Sandi</Label>
+              <label htmlFor="db-password" className={labelCls}>Kata Sandi</label>
               <Input
                 id="db-password"
                 type="password"
                 value={dbConfig.password}
                 onChange={(e) => setDbConfig(prev => ({ ...prev, password: e.target.value }))}
-                placeholder="Your password"
+                placeholder="Kata sandi PostgreSQL"
+                className={inputCls}
               />
             </div>
           </div>
+
+          <div className="flex items-start gap-2.5 rounded-xl border border-blue-100 bg-blue-50 px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-700">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#0050C8]" />
+            <span>
+              Pastikan PostgreSQL sudah terinstall dan berjalan. Belum menginstall PostgreSQL?{' '}
+              <button
+                type="button"
+                onClick={handleDownloadPostgreSQL}
+                className="font-semibold text-[#0050C8] underline-offset-2 hover:underline"
+              >
+                Download di sini
+              </button>
+            </span>
+          </div>
         </div>
 
-        <Alert className="bg-blue-50 border-blue-200">
-          <AlertCircle className="h-4 w-4 text-blue-600" />
-          <AlertDescription className="text-blue-800">
-            Pastikan PostgreSQL sudah terinstall dan berjalan. Jika Anda belum menginstall PostgreSQL, 
-            <Button variant="link" onClick={handleDownloadPostgreSQL} className="p-0 h-auto text-blue-600 hover:text-blue-700">
-              download di sini
-            </Button>
-          </AlertDescription>
-        </Alert>
-
-        <div className="flex gap-3">
-          <Button 
-            onClick={handleDatabaseConfigNext}
-            disabled={isProcessing || !dbConfig.host || !dbConfig.database || !dbConfig.username}
-            className="flex-1"
+        <div className="mt-6 flex items-center gap-3">
+          <Button
+            variant="outline"
+            onClick={() => setCurrentStep('database-type')}
+            className={outlineBtn}
           >
-            {isProcessing ? (
-              <>
-                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                Menghubungkan...
-              </>
-            ) : (
-              'Lanjutkan Setup'
-            )}
+            <ArrowLeft className="mr-2 h-4 w-4" />
+            Kembali
           </Button>
-          <Button 
+          <div className="flex-1" />
+          <Button
             variant="outline"
             onClick={handleTestConnection}
             disabled={isProcessing || !dbConfig.host || !dbConfig.database || !dbConfig.username}
+            className={outlineBtn}
           >
             Test Koneksi
           </Button>
-        </div>
-
-        <div className="flex gap-3">
-          <Button 
-            variant="outline"
-            onClick={() => setCurrentStep('database-type')}
-            className="flex-1"
+          <Button
+            onClick={handleDatabaseConfigNext}
+            disabled={isProcessing || !dbConfig.host || !dbConfig.database || !dbConfig.username}
+            className={`min-w-[170px] ${primaryBtn}`}
           >
-            <ArrowLeft className="h-4 w-4 mr-2" />
-            Kembali
+            {isProcessing ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Menghubungkan...
+              </>
+            ) : (
+              <>
+                Lanjutkan Setup
+                <ArrowRight className="ml-2 h-4 w-4" />
+              </>
+            )}
           </Button>
         </div>
-      </CardContent>
-    </Card>
-  );
+      </>
+    );
 
-  const renderComplete = () => (
-    <Card className="w-full max-w-2xl mx-auto">
-      <CardHeader className="text-center">
-        <div className="mx-auto mb-4 w-16 h-16 bg-green-100 rounded-full flex items-center justify-center">
-          <CheckCircle className="h-8 w-8 text-green-600" />
-        </div>
-        <CardTitle className="text-2xl text-green-600">Setup Selesai!</CardTitle>
-        <CardDescription className="text-lg text-gray-600">
-          Studio POS Anda siap digunakan
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        <Alert className="bg-green-50 border-green-200">
-          <CheckCircle className="h-4 w-4 text-green-600" />
-          <AlertDescription className="text-green-800">
-            Setup database berhasil diselesaikan! Anda sekarang bisa login dan mulai menggunakan Studio POS.
-          </AlertDescription>
-        </Alert>
-
-        <div className="bg-green-50 border border-green-200 p-4 rounded-lg">
-          <h4 className="font-medium text-green-800 mb-3">Ringkasan Setup:</h4>
-          <div className="space-y-2 text-sm text-green-700">
-            <div className="flex items-center gap-2">
-              <CheckCircle className="h-4 w-4 text-green-600" />
-              <span>Skema database dibuat</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <CheckCircle className="h-4 w-4 text-green-600" />
-              <span>Akun admin dibuat</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <CheckCircle className="h-4 w-4 text-green-600" />
-              <span>Konfigurasi default diterapkan</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <CheckCircle className="h-4 w-4 text-green-600" />
-              <span>Data contoh diinisialisasi</span>
-            </div>
+  const renderComplete = () =>
+    renderShell(
+      <>
+        <div className="mb-5 flex items-center gap-3.5">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-emerald-100">
+            <CheckCircle className="h-6 w-6 text-emerald-600" />
+          </span>
+          <div>
+            <h2 className="text-xl font-bold tracking-tight text-slate-900">Setup Selesai!</h2>
+            <p className="mt-0.5 text-sm text-slate-500">
+              {APP_CONFIG.APP_NAME} siap digunakan. Anda sekarang bisa login.
+            </p>
           </div>
         </div>
 
-        <div className="bg-blue-50 border border-blue-200 p-4 rounded-lg">
-          <h4 className="font-medium text-blue-800 mb-3">Kredensial Login:</h4>
-          <div className="grid grid-cols-2 gap-4 text-sm">
-            <div className="flex items-center gap-2">
-              <User className="h-4 w-4 text-blue-600" />
-              <div>
-                <div className="font-medium text-blue-800">Nama Pengguna</div>
-                <div className="text-blue-700">admin</div>
+        <div className="grid grid-cols-2 gap-4">
+          <div className="rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3.5">
+            <div className="mb-2.5 text-[13px] font-semibold text-emerald-800">Ringkasan Setup</div>
+            <ul className="space-y-1.5">
+              {[
+                'Skema database dibuat',
+                'Akun admin dibuat',
+                'Konfigurasi default diterapkan',
+                'Data contoh diinisialisasi'
+              ].map((item) => (
+                <li key={item} className="flex items-center gap-2 text-[13px] text-emerald-800">
+                  <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                  {item}
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-3.5">
+            <div className="mb-2.5 text-[13px] font-semibold text-[#0A2E73]">Kredensial Login</div>
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-2.5">
+                <User className="h-4 w-4 shrink-0 text-[#0050C8]" />
+                <div>
+                  <div className="text-[11.5px] text-slate-500">Nama Pengguna</div>
+                  <div className="font-mono text-sm font-semibold text-slate-900">admin</div>
+                </div>
               </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <Key className="h-4 w-4 text-blue-600" />
-              <div>
-                <div className="font-medium text-blue-800">Kata Sandi</div>
-                <div className="text-blue-700">admin123</div>
+              <div className="flex items-center gap-2.5">
+                <Key className="h-4 w-4 shrink-0 text-[#0050C8]" />
+                <div>
+                  <div className="text-[11.5px] text-slate-500">Kata Sandi</div>
+                  <div className="font-mono text-sm font-semibold text-slate-900">admin123</div>
+                </div>
               </div>
             </div>
           </div>
         </div>
 
-        <Button onClick={handleComplete} className="w-full" size="lg">
+        <Button onClick={handleComplete} className={`mt-6 h-12 w-full ${primaryBtn} text-[15px]`}>
           Lanjutkan ke Login
-          <ArrowRight className="h-4 w-4 ml-2" />
+          <ArrowRight className="ml-2 h-5 w-5" />
         </Button>
-      </CardContent>
-    </Card>
-  );
+      </>
+    );
 
   return (
-    <div className="w-full min-h-screen bg-transparent p-6">
-      <div className="w-full max-w-6xl mx-auto">
-
-        {/* Main Content */}
-        {currentStep === 'welcome' && renderWelcome()}
-        {currentStep === 'detecting' && renderDetecting()}
-        {currentStep === 'database-type' && renderDatabaseType()}
-        {currentStep === 'database-config' && renderDatabaseConfig()}
-        {currentStep === 'configuring' && renderProcessing(
-          'configuring',
-          'Mengonfigurasi Database',
-          'Menyiapkan skema database dan tabel...',
-          [
-            'Membuat file database',
-            'Menyiapkan struktur tabel',
-            'Mengonfigurasi indeks',
-            'Menerapkan constraints'
-          ]
-        )}
-        {currentStep === 'creating-user' && renderProcessing(
-          'creating-user',
-          'Membuat Admin User',
-          'Menyiapkan akun administrator Anda...',
-          [
-            'Membuat akun pengguna',
-            'Mengatur izin',
-            'Membuat kredensial aman',
-            'Mengonfigurasi tingkat akses'
-          ]
-        )}
-        {currentStep === 'finalizing' && renderProcessing(
-          'finalizing',
-          'Menyelesaikan Setup',
-          'Menyelesaikan konfigurasi...',
-          [
-            'Menerapkan pengaturan default',
-            'Menginisialisasi data contoh',
-            'Mengonfigurasi preferensi sistem',
-            'Menyimpan konfigurasi'
-          ]
-        )}
-        {currentStep === 'complete' && renderComplete()}
-      </div>
-    </div>
+    <>
+      {currentStep === 'welcome' && renderWelcome()}
+      {currentStep === 'detecting' && renderDetecting()}
+      {currentStep === 'database-type' && renderDatabaseType()}
+      {currentStep === 'database-config' && renderDatabaseConfig()}
+      {currentStep === 'configuring' && renderProcessing(
+        'configuring',
+        'Mengonfigurasi Database',
+        'Menyiapkan skema database dan tabel...',
+        [
+          'Membuat file database',
+          'Menyiapkan struktur tabel',
+          'Mengonfigurasi indeks',
+          'Menerapkan constraints'
+        ]
+      )}
+      {currentStep === 'creating-user' && renderProcessing(
+        'creating-user',
+        'Membuat Admin User',
+        'Menyiapkan akun administrator Anda...',
+        [
+          'Membuat akun pengguna',
+          'Mengatur izin',
+          'Membuat kredensial aman',
+          'Mengonfigurasi tingkat akses'
+        ]
+      )}
+      {currentStep === 'finalizing' && renderProcessing(
+        'finalizing',
+        'Menyelesaikan Setup',
+        'Menyelesaikan konfigurasi...',
+        [
+          'Menerapkan pengaturan default',
+          'Menginisialisasi data contoh',
+          'Mengonfigurasi preferensi sistem',
+          'Menyimpan konfigurasi'
+        ]
+      )}
+      {currentStep === 'complete' && renderComplete()}
+    </>
   );
 };
 

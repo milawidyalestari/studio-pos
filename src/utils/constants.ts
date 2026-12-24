@@ -1,7 +1,8 @@
 
 export const APP_CONFIG = {
-  APP_NAME: 'Azuro',
-  VERSION: '2.0.6',
+  APP_NAME: 'Cetakasir',
+  TAGLINE: 'POS Percetakan Spanduk & Digital',
+  VERSION: '3.0.1',
   COMPANY_NAME: 'Cana',
 } as const;
 

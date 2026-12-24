@@ -1,11 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { TransparentCard, TransparentCardContent, TransparentCardDescription, TransparentCardHeader, TransparentCardTitle } from './TransparentCard';
-import { TransparentWrapper } from './TransparentWrapper';
 import { CheckCircle, XCircle, AlertCircle, Database, HardDrive, Cloud, Loader2 } from 'lucide-react';
+import { AuthShell, AuthCard, BrandLogo, authDragRegion } from './auth/AuthShell';
+import { APP_CONFIG } from '@/utils/constants';
 import { nativeDatabaseService, DatabaseDetectionResult } from '@/services/nativeDatabaseService';
 
 interface NativeDatabaseStatusProps {
@@ -68,83 +65,78 @@ export const NativeDatabaseStatus: React.FC<NativeDatabaseStatusProps> = ({ onSe
   const getDatabaseIcon = (type: string) => {
     switch (type) {
       case 'postgresql':
-        return <Database className="h-5 w-5 text-blue-500" />;
+        return <Database className="h-4 w-4 text-[#0050C8]" />;
       case 'sqlite':
-        return <HardDrive className="h-5 w-5 text-green-500" />;
+        return <HardDrive className="h-4 w-4 text-emerald-600" />;
       case 'none':
-        return <Cloud className="h-5 w-5 text-gray-500" />;
+        return <Cloud className="h-4 w-4 text-slate-400" />;
       default:
-        return <Database className="h-5 w-5 text-gray-500" />;
-    }
-  };
-
-  const getStatusIcon = (connected: boolean) => {
-    if (connected) {
-      return <CheckCircle className="h-5 w-5 text-green-500" />;
-    } else {
-      return <XCircle className="h-5 w-5 text-red-500" />;
+        return <Database className="h-4 w-4 text-slate-400" />;
     }
   };
 
   const getStatusBadge = (result: DatabaseDetectionResult) => {
     if (result.isFirstRun) {
-      return <Badge variant="outline" className="text-orange-600 border-orange-600">First Run</Badge>;
+      return <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-700">Pertama Kali</span>;
     } else if (result.hasDatabase) {
-      return <Badge variant="outline" className="text-green-600 border-green-600">Connected</Badge>;
+      return <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">Terhubung</span>;
     } else {
-      return <Badge variant="outline" className="text-red-600 border-red-600">Not Connected</Badge>;
+      return <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-700">Tidak Terhubung</span>;
     }
   };
 
-  if (isDetecting) {
-    return (
-      <TransparentWrapper>
-        <TransparentCard className="w-full max-w-2xl mx-auto">
-          <TransparentCardHeader>
-            <TransparentCardTitle className="flex items-center gap-2">
-              <Loader2 className="h-5 w-5 animate-spin" />
-              Detecting Database
-            </TransparentCardTitle>
-            <TransparentCardDescription>
-              Checking for available databases on your system...
-            </TransparentCardDescription>
-          </TransparentCardHeader>
-          <TransparentCardContent>
-            <div className="flex items-center justify-center py-8">
-              <div className="text-center">
-                <Loader2 className="h-8 w-8 animate-spin mx-auto mb-4 text-blue-500" />
-                <p className="text-sm text-white/70">Please wait...</p>
+  const renderShell = (content: React.ReactNode, badge?: React.ReactNode) => (
+    <AuthShell transparent>
+      <AuthCard className="max-w-[560px] px-8 pb-7 pt-7">
+        <div className="mb-6 flex items-center justify-between gap-4 border-b border-slate-100 pb-5" style={authDragRegion}>
+          <div className="flex items-center gap-3">
+            <BrandLogo size={40} />
+            <div>
+              <div className="text-base font-extrabold leading-none tracking-tight text-slate-900">
+                {APP_CONFIG.APP_NAME}
               </div>
+              <div className="mt-1 text-xs text-slate-500">Status database</div>
             </div>
-          </TransparentCardContent>
-        </TransparentCard>
-      </TransparentWrapper>
+          </div>
+          {badge}
+        </div>
+        {content}
+      </AuthCard>
+    </AuthShell>
+  );
+
+  const primaryBtn = 'h-11 rounded-xl text-sm font-bold shadow-[0_10px_22px_rgba(0,80,200,0.3)]';
+  const outlineBtn = 'h-11 rounded-xl border-slate-200 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50';
+  const rowCls = 'flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-4 py-3 text-sm';
+
+  if (isDetecting) {
+    return renderShell(
+      <div className="py-6 text-center">
+        <Loader2 className="mx-auto mb-4 h-8 w-8 animate-spin text-[#0050C8]" />
+        <h2 className="text-lg font-bold text-slate-900">Mendeteksi Database</h2>
+        <p className="mt-1 text-sm text-slate-500">Memeriksa database yang tersedia di sistem Anda...</p>
+      </div>
     );
   }
 
   if (error) {
-    return (
-      <TransparentWrapper>
-        <TransparentCard className="w-full max-w-2xl mx-auto">
-          <TransparentCardHeader>
-            <TransparentCardTitle className="flex items-center gap-2 text-red-400">
-              <XCircle className="h-5 w-5" />
-              Database Detection Error
-            </TransparentCardTitle>
-          </TransparentCardHeader>
-          <TransparentCardContent>
-            <Alert className="mb-4 bg-red-500/10 border-red-500/20 backdrop-blur-sm">
-              <AlertCircle className="h-4 w-4 text-red-400" />
-              <AlertDescription className="text-red-200">
-                {error}
-              </AlertDescription>
-            </Alert>
-            <Button onClick={detectDatabase} variant="outline" className="border-white/20 text-white hover:bg-white/10">
-              Try Again
-            </Button>
-          </TransparentCardContent>
-        </TransparentCard>
-      </TransparentWrapper>
+    return renderShell(
+      <>
+        <h2 className="mb-3 flex items-center gap-2 text-lg font-bold text-slate-900">
+          <XCircle className="h-5 w-5 text-red-600" />
+          Deteksi Database Gagal
+        </h2>
+        <div
+          role="alert"
+          className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-700"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+        <Button onClick={detectDatabase} variant="outline" className={outlineBtn}>
+          Coba Lagi
+        </Button>
+      </>
     );
   }
 
@@ -152,127 +144,109 @@ export const NativeDatabaseStatus: React.FC<NativeDatabaseStatusProps> = ({ onSe
     return null;
   }
 
-  return (
-    <TransparentWrapper>
-      <TransparentCard className="w-full max-w-2xl mx-auto">
-        <TransparentCardHeader>
-          <TransparentCardTitle className="flex items-center justify-between">
-            <span className="flex items-center gap-2">
-              {getDatabaseIcon(detectionResult.databaseType)}
-              Database Status
+  return renderShell(
+    <>
+      <div className="mb-5">
+        <h2 className="text-xl font-bold tracking-tight text-slate-900">
+          {detectionResult.isFirstRun ? `Selamat datang di ${APP_CONFIG.APP_NAME}` : 'Status Database'}
+        </h2>
+        <p className="mt-1 text-sm text-slate-500">
+          {detectionResult.isFirstRun
+            ? 'Mari siapkan aplikasi Anda untuk pertama kali.'
+            : 'Status koneksi dan konfigurasi database Anda.'}
+        </p>
+      </div>
+
+      <div className="space-y-2">
+        {/* Jenis database */}
+        <div className={rowCls}>
+          <span className="font-medium text-slate-600">Jenis Database</span>
+          <span className="flex items-center gap-2 font-semibold text-slate-900">
+            {getDatabaseIcon(detectionResult.databaseType)}
+            <span className="capitalize">
+              {detectionResult.databaseType === 'none' ? 'Local Storage' : detectionResult.databaseType}
             </span>
-            {getStatusBadge(detectionResult)}
-          </TransparentCardTitle>
-          <TransparentCardDescription>
-            {detectionResult.isFirstRun 
-              ? "Welcome! Let's set up your Studio POS application."
-              : "Your database connection status and configuration."
-            }
-          </TransparentCardDescription>
-        </TransparentCardHeader>
-        <TransparentCardContent className="space-y-4">
-          {/* Database Type */}
-          <div className="flex items-center justify-between p-3 bg-white/5 rounded-lg border border-white/10">
-            <span className="font-medium text-white">Database Type:</span>
-            <span className="flex items-center gap-2 text-white">
-              {getDatabaseIcon(detectionResult.databaseType)}
-              <span className="capitalize">
-                {detectionResult.databaseType === 'none' ? 'Local Storage' : detectionResult.databaseType}
-              </span>
+          </span>
+        </div>
+
+        {/* Status koneksi */}
+        <div className={rowCls}>
+          <span className="font-medium text-slate-600">Status Koneksi</span>
+          <span
+            className={`flex items-center gap-2 font-semibold ${
+              detectionResult.hasDatabase ? 'text-emerald-700' : 'text-red-600'
+            }`}
+          >
+            {detectionResult.hasDatabase ? <CheckCircle className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}
+            {detectionResult.hasDatabase ? 'Terhubung' : 'Tidak Terhubung'}
+          </span>
+        </div>
+
+        {/* Pertama kali dijalankan */}
+        {detectionResult.isFirstRun && (
+          <div className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm">
+            <span className="font-medium text-amber-800">Pertama Kali Dijalankan</span>
+            <span className="flex items-center gap-2 font-semibold text-amber-700">
+              <AlertCircle className="h-4 w-4" />
+              Perlu Setup
             </span>
           </div>
+        )}
+      </div>
 
-          {/* Connection Status */}
-          <div className="flex items-center justify-between p-3 bg-white/5 rounded-lg border border-white/10">
-            <span className="font-medium text-white">Connection Status:</span>
-            <span className="flex items-center gap-2">
-              {getStatusIcon(detectionResult.hasDatabase)}
-              <span className={detectionResult.hasDatabase ? 'text-green-400' : 'text-red-400'}>
-                {detectionResult.hasDatabase ? 'Connected' : 'Not Connected'}
-              </span>
-            </span>
-          </div>
+      {/* Perlu setup */}
+      {detectionResult.needsSetup && (
+        <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3.5">
+          <h4 className="text-sm font-semibold text-[#0A2E73]">Perlu Setup</h4>
+          <p className="mb-3 mt-1 text-[13px] leading-relaxed text-slate-600">
+            {APP_CONFIG.APP_NAME} perlu disiapkan untuk pertama kali. Proses ini membuat struktur
+            database dan data awal yang diperlukan.
+          </p>
+          <ul className="space-y-1.5 text-[13px] text-slate-700">
+            {[
+              'Membuat user admin default (admin/admin123)',
+              'Menyiapkan kategori default',
+              'Menginisialisasi struktur database',
+              'Menambahkan data contoh untuk percobaan'
+            ].map((item) => (
+              <li key={item} className="flex items-center gap-2">
+                <CheckCircle className="h-3.5 w-3.5 shrink-0 text-[#0050C8]" />
+                {item}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
-          {/* First Run Status */}
-          {detectionResult.isFirstRun && (
-            <div className="flex items-center justify-between p-3 bg-orange-500/10 border border-orange-500/20 rounded-lg">
-              <span className="font-medium text-orange-300">First Run:</span>
-              <span className="flex items-center gap-2 text-orange-400">
-                <AlertCircle className="h-4 w-4" />
-                <span>Setup Required</span>
-              </span>
-            </div>
-          )}
-
-          {/* Setup Required */}
-          {detectionResult.needsSetup && (
-            <div className="p-4 bg-blue-500/10 border border-blue-500/20 rounded-lg">
-              <h4 className="font-medium text-blue-300 mb-2">Setup Required</h4>
-              <p className="text-sm text-blue-200 mb-4">
-                Your Studio POS application needs to be set up for the first time. 
-                This will create the necessary database structure and default data.
-              </p>
-              <div className="space-y-2 text-sm text-blue-200">
-                <div className="flex items-center gap-2">
-                  <CheckCircle className="h-4 w-4 text-blue-400" />
-                  <span>Create default admin user (admin/admin123)</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <CheckCircle className="h-4 w-4 text-blue-400" />
-                  <span>Setup default categories</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <CheckCircle className="h-4 w-4 text-blue-400" />
-                  <span>Initialize database structure</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <CheckCircle className="h-4 w-4 text-blue-400" />
-                  <span>Add sample data for testing</span>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Action Buttons */}
-          <div className="flex gap-3 pt-4">
-            {detectionResult.needsSetup ? (
-              <Button 
-                onClick={handleSetupFirstRun} 
-                disabled={isSettingUp}
-                className="flex-1 bg-blue-600 hover:bg-blue-700 text-white"
-              >
-                {isSettingUp ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                    Setting Up...
-                  </>
-                ) : (
-                  'Setup Application'
-                )}
-              </Button>
+      {/* Tombol aksi */}
+      <div className="mt-6 flex gap-3">
+        {detectionResult.needsSetup ? (
+          <Button onClick={handleSetupFirstRun} disabled={isSettingUp} className={`flex-1 ${primaryBtn}`}>
+            {isSettingUp ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Menyiapkan...
+              </>
             ) : (
-              <Button 
-                onClick={detectDatabase} 
-                variant="outline" 
-                className="flex-1 border-white/20 text-white hover:bg-white/10"
-              >
-                Refresh Status
-              </Button>
+              'Setup Aplikasi'
             )}
-          </div>
+          </Button>
+        ) : (
+          <Button onClick={detectDatabase} variant="outline" className={`flex-1 ${outlineBtn}`}>
+            Muat Ulang Status
+          </Button>
+        )}
+      </div>
 
-          {/* Success Message */}
-          {!detectionResult.needsSetup && detectionResult.hasDatabase && (
-            <Alert className="mt-4 bg-green-500/10 border-green-500/20 backdrop-blur-sm">
-              <CheckCircle className="h-4 w-4 text-green-400" />
-              <AlertDescription className="text-green-200">
-                Your Studio POS application is ready to use! You can now start managing your business.
-              </AlertDescription>
-            </Alert>
-          )}
-        </TransparentCardContent>
-      </TransparentCard>
-    </TransparentWrapper>
+      {/* Pesan sukses */}
+      {!detectionResult.needsSetup && detectionResult.hasDatabase && (
+        <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-[13px] text-emerald-800">
+          <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+          <span>{APP_CONFIG.APP_NAME} siap digunakan! Anda bisa mulai mengelola bisnis Anda.</span>
+        </div>
+      )}
+    </>,
+    getStatusBadge(detectionResult)
   );
 };
 

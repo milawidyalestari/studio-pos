@@ -1,13 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Eye, EyeOff, LogIn, Loader2, AlertCircle } from 'lucide-react';
+import { Eye, EyeOff, ArrowRight, Loader2, AlertCircle, Lock, UserRound, Database } from 'lucide-react';
 import { nativeDatabaseService } from '@/services/nativeDatabaseService';
 import { authService } from '@/services/authService';
-import { LoginWrapper } from './LoginWrapper';
+import { APP_CONFIG } from '@/utils/constants';
+import { AuthShell, AuthCard, BrandHeader, AuthFooter } from './auth/AuthShell';
 
 interface User {
   id: string;
@@ -58,7 +56,7 @@ export const NativeLogin: React.FC<NativeLoginProps> = ({
     e.preventDefault();
 
     if (!username.trim() || !password.trim()) {
-      setError('Please enter both username and password');
+      setError('Masukkan username dan password');
       return;
     }
 
@@ -71,12 +69,12 @@ export const NativeLogin: React.FC<NativeLoginProps> = ({
       const result = await authService.login({ username, password });
 
       if (!result.success) {
-        setError(result.error || 'Invalid username or password');
+        setError(result.error || 'Username atau password salah');
         return;
       }
 
       if (!result.user) {
-        setError('User data not found');
+        setError('Data pengguna tidak ditemukan');
         return;
       }
 
@@ -85,7 +83,7 @@ export const NativeLogin: React.FC<NativeLoginProps> = ({
       onLoginSuccess(result.user);
     } catch (error) {
       console.error('Login failed:', error);
-      setError('Login failed. Please try again.');
+      setError('Login gagal. Silakan coba lagi.');
     } finally {
       setIsLoading(false);
     }
@@ -108,49 +106,60 @@ export const NativeLogin: React.FC<NativeLoginProps> = ({
 
   if (isFirstRun) {
     return (
-      <LoginWrapper>
-        <Card className="w-full max-w-md mx-auto">
-          <CardHeader>
-            <CardTitle className="text-center">Welcome to Studio POS</CardTitle>
-            <CardDescription className="text-center">
-              Sepertinya ini adalah pertama kalinya kamu menjalankan aplikasi ini.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Alert className="mb-4">
-              <AlertCircle className="h-4 w-4" />
-              <AlertDescription>
-                Silahkan lakukan setup terlebih dahulu sebelum login.
-              </AlertDescription>
-            </Alert>
-            {onSetupRequired && (
-              <Button onClick={onSetupRequired} className="w-full">
-                Pergi ke Setup
-              </Button>
-            )}
-          </CardContent>
-        </Card>
-      </LoginWrapper>
+      <AuthShell transparent>
+        <AuthCard>
+          <BrandHeader />
+
+          <div className="mb-5 text-center">
+            <h2 className="text-[17px] font-bold text-slate-900">Selamat datang di {APP_CONFIG.APP_NAME}</h2>
+            <p className="mt-1 text-[13px] text-slate-500">
+              Sepertinya ini pertama kalinya aplikasi dijalankan di komputer ini.
+            </p>
+          </div>
+
+          <div className="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3">
+            <Database className="mt-0.5 h-4 w-4 shrink-0 text-[#0050C8]" />
+            <p className="text-[13px] leading-relaxed text-slate-700">
+              Lakukan setup database terlebih dahulu sebelum login.
+            </p>
+          </div>
+
+          {onSetupRequired && (
+            <Button
+              onClick={onSetupRequired}
+              className="mt-5 h-12 w-full rounded-xl text-[15px] font-bold shadow-[0_10px_22px_rgba(0,80,200,0.3)]"
+            >
+              Mulai Setup
+              <ArrowRight className="ml-2 h-5 w-5" />
+            </Button>
+          )}
+
+          <AuthFooter />
+        </AuthCard>
+      </AuthShell>
     );
   }
 
   return (
-    <LoginWrapper>
-      <Card className="w-full max-w-md mx-auto">
-        <CardHeader>
-          <CardTitle className="text-center flex items-center justify-center gap-2">
-            <LogIn className="h-5 w-5" />
-            Login Studio POS
-          </CardTitle>
-          <CardDescription className="text-center">
+    <AuthShell transparent>
+      <AuthCard>
+        <BrandHeader />
+
+        <div className="mb-5 text-center">
+          <h2 className="text-[17px] font-bold text-slate-900">Masuk ke akun Anda</h2>
+          <p className="mt-1 text-[13px] text-slate-500">
             Masukkan kredensial Anda untuk mengakses aplikasi
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleLogin} className="space-y-4">
-            {/* Username Field */}
-            <div className="space-y-2">
-              <Label htmlFor="username">Username</Label>
+          </p>
+        </div>
+
+        <form onSubmit={handleLogin} className="flex flex-col gap-4">
+          {/* Username */}
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="username" className="text-[13px] font-semibold text-slate-700">
+              Username
+            </label>
+            <div className="relative flex items-center">
+              <UserRound className="pointer-events-none absolute left-3.5 h-4 w-4 text-slate-400" />
               <Input
                 id="username"
                 type="text"
@@ -158,70 +167,77 @@ export const NativeLogin: React.FC<NativeLoginProps> = ({
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 disabled={isLoading}
+                autoFocus
                 required
+                className="h-12 rounded-xl border-slate-200 bg-white pl-10 text-sm"
               />
             </div>
+          </div>
 
-            {/* Password Field */}
-            <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
-              <div className="relative">
-                <Input
-                  id="password"
-                  type={showPassword ? 'text' : 'password'}
-                  placeholder="Masukkan password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  disabled={isLoading}
-                  required
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
-                  onClick={() => setShowPassword(!showPassword)}
-                  disabled={isLoading}
-                >
-                  {showPassword ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </Button>
-              </div>
+          {/* Password */}
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="password" className="text-[13px] font-semibold text-slate-700">
+              Password
+            </label>
+            <div className="relative flex items-center">
+              <Lock className="pointer-events-none absolute left-3.5 h-4 w-4 text-slate-400" />
+              <Input
+                id="password"
+                type={showPassword ? 'text' : 'password'}
+                placeholder="Masukkan password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={isLoading}
+                required
+                className="h-12 rounded-xl border-slate-200 bg-white pl-10 pr-12 text-sm"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                disabled={isLoading}
+                aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                title={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                className="absolute right-1.5 flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 disabled:opacity-50"
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
             </div>
+          </div>
 
-            {/* Error Message */}
-            {error && (
-              <Alert variant="destructive">
-                <AlertCircle className="h-4 w-4" />
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
-
-            {/* Login Button */}
-            <Button
-              type="submit"
-              className="w-full"
-              disabled={isLoading}
+          {/* Pesan error */}
+          {error && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-700"
             >
-              {isLoading ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                  Signing In...
-                </>
-              ) : (
-                <>
-                  <LogIn className="h-4 w-4 mr-2" />
-                  Login
-                </>
-              )}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-    </LoginWrapper>
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {/* Tombol masuk */}
+          <Button
+            type="submit"
+            disabled={isLoading}
+            className="mt-1 h-12 w-full rounded-xl text-[15px] font-bold shadow-[0_10px_22px_rgba(0,80,200,0.3)]"
+          >
+            {isLoading ? (
+              <>
+                <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                Memproses...
+              </>
+            ) : (
+              <>
+                Masuk
+                <ArrowRight className="ml-2 h-5 w-5" />
+              </>
+            )}
+          </Button>
+        </form>
+
+        <AuthFooter />
+      </AuthCard>
+    </AuthShell>
   );
 };
 

@@ -5,6 +5,8 @@ import { DatabaseRequiredSetup } from './DatabaseRequiredSetup';
 import { DatabaseSetupWizard } from './DatabaseSetupWizard';
 import { DatabaseMigrationStatus } from './DatabaseMigrationStatus';
 import { Loader2 } from 'lucide-react';
+import { AuthShell, AuthCard, BrandLogo } from './auth/AuthShell';
+import { APP_CONFIG } from '@/utils/constants';
 import { DatabaseMigrationService, MigrationStatus } from '../services/DatabaseMigrationService';
 import { useNativeApp } from '@/context/NativeAppContext';
 import { RoleAccessContext } from '@/context/RoleAccessContext';
@@ -217,13 +219,14 @@ export const NativeAppWrapper: React.FC<NativeAppWrapperProps> = ({ children }) 
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-transparent">
-        <div className="text-center">
-          <Loader2 className="h-8 w-8 animate-spin mx-auto mb-4 text-primary" />
-          <h2 className="text-lg font-semibold mb-2">Initializing Studio POS</h2>
-          <p className="text-sm text-muted-foreground">Please wait while we set up your application...</p>
-        </div>
-      </div>
+      <AuthShell transparent>
+        <AuthCard className="max-w-[320px] text-center">
+          <BrandLogo size={56} className="mx-auto mb-4" />
+          <Loader2 className="mx-auto mb-3 h-6 w-6 animate-spin text-[#0050C8]" />
+          <h2 className="text-base font-bold text-slate-900">Menyiapkan {APP_CONFIG.APP_NAME}</h2>
+          <p className="mt-1 text-[13px] text-slate-500">Mohon tunggu sebentar...</p>
+        </AuthCard>
+      </AuthShell>
     );
   }
 
@@ -264,22 +267,18 @@ export const NativeAppWrapper: React.FC<NativeAppWrapperProps> = ({ children }) 
   // Show setup screen
   if (appState === 'setup') {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-transparent p-4">
-        <NativeDatabaseStatus onSetupComplete={handleSetupComplete} />
-      </div>
+      <NativeDatabaseStatus onSetupComplete={handleSetupComplete} />
     );
   }
 
   // Show login screen
   if (appState === 'login') {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-transparent p-4">
-        <NativeLogin
-          onLoginSuccess={handleLoginSuccess}
-          onSetupRequired={handleSetupRequired}
-          onResetSetup={resetDatabaseSetup}
-        />
-      </div>
+      <NativeLogin
+        onLoginSuccess={handleLoginSuccess}
+        onSetupRequired={handleSetupRequired}
+        onResetSetup={resetDatabaseSetup}
+      />
     );
   }
 
